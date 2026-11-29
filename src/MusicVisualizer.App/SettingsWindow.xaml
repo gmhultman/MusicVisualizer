@@ -76,6 +76,40 @@
                 <TextBlock Style="{StaticResource Caption}"
                            Text="Unticked visualizers are hidden from the toolbar, tray menu, arrow keys and cycling." />
 
+                <!-- 1b. Seasons scene -->
+                <TextBlock Text="Seasons scene" Style="{StaticResource SectionHeader}" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Text="Season" VerticalAlignment="Center" />
+                    <ComboBox x:Name="SeasonBox" Grid.Column="1" Margin="0,3" SelectionChanged="OnSeasonChanged">
+                        <ComboBoxItem Content="Automatic (today's date)" />
+                        <ComboBoxItem Content="Spring" />
+                        <ComboBoxItem Content="Summer" />
+                        <ComboBoxItem Content="Fall" />
+                        <ComboBoxItem Content="Winter" />
+                    </ComboBox>
+
+                    <TextBlock Grid.Row="1" Text="Time of day" VerticalAlignment="Center" />
+                    <ComboBox x:Name="SceneTimeBox" Grid.Row="1" Grid.Column="1" Margin="0,3" SelectionChanged="OnSceneTimeChanged">
+                        <ComboBoxItem Content="Follow the clock" />
+                        <ComboBoxItem Content="Dawn" />
+                        <ComboBoxItem Content="Day" />
+                        <ComboBoxItem Content="Dusk" />
+                        <ComboBoxItem Content="Night" />
+                        <ComboBoxItem Content="Time-lapse (a day in 2 minutes)" />
+                    </ComboBox>
+                </Grid>
+                <TextBlock Style="{StaticResource Caption}"
+                           Text="The Seasons scene normally follows the calendar and the clock. Pick a season or time to see it any day." />
+
                 <!-- 2. Auto-cycle -->
                 <TextBlock Text="Auto-cycle" Style="{StaticResource SectionHeader}" />
                 <Grid>

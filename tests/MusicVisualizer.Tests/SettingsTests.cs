@@ -117,6 +117,28 @@ public class SettingsTests
     }
 
     [Fact]
+    public void Seasons_scene_choices_round_trip_and_default_to_automatic()
+    {
+        var old = AppSettings.FromJson("""{"Visualizer":"Bars"}""");
+        Assert.Equal(MusicVisualizer.Visuals.Seasons.SeasonOverride.Automatic, old.Season);
+        Assert.Equal(MusicVisualizer.Visuals.Seasons.TimeOverride.Clock, old.SceneTime);
+
+        var s = new AppSettings { Season = MusicVisualizer.Visuals.Seasons.SeasonOverride.Winter, SceneTime = MusicVisualizer.Visuals.Seasons.TimeOverride.Night };
+        var back = AppSettings.FromJson(s.ToJson());
+        Assert.Equal(MusicVisualizer.Visuals.Seasons.SeasonOverride.Winter, back.Season);
+        Assert.Equal(MusicVisualizer.Visuals.Seasons.TimeOverride.Night, back.SceneTime);
+        Assert.Contains("\"Winter\"", s.ToJson());
+    }
+
+    [Fact]
+    public void Invalid_seasons_scene_choices_fall_back_to_automatic()
+    {
+        var s = AppSettings.FromJson("""{"Season":42,"SceneTime":-3}""");
+        Assert.Equal(MusicVisualizer.Visuals.Seasons.SeasonOverride.Automatic, s.Season);
+        Assert.Equal(MusicVisualizer.Visuals.Seasons.TimeOverride.Clock, s.SceneTime);
+    }
+
+    [Fact]
     public void Enums_round_trip_as_strings()
     {
         var s = AppSettings.FromJson("""{"CycleVisualizers":"Song","CycleColors":"WithVisualizer","Mode":"Overlay"}""");

@@ -67,6 +67,7 @@ public partial class App : Application
         Settings.Visualizer = CurrentVisualizer.Name;
 
         ConfigureAudio();
+        ConfigureScenes();
         Audio.Start();
 
         _screensaver = new ScreensaverBlocker(Audio); // blocks the screensaver only while music plays
@@ -265,6 +266,7 @@ public partial class App : Application
         }
 
         ConfigureAudio();
+        ConfigureScenes();
         _cycler?.Restart();
         Settings.Save();
         SettingsChanged?.Invoke();
@@ -273,6 +275,16 @@ public partial class App : Application
     /// <summary>Points the audio capture at the source and microphone chosen in settings.</summary>
     private void ConfigureAudio() =>
         Audio.Configure(Settings.AudioSource, Settings.MicrophoneId, (float)Settings.MicrophoneGain);
+
+    /// <summary>Passes scene-specific settings to the visualizers that use them.</summary>
+    private void ConfigureScenes()
+    {
+        foreach (var seasons in Visualizers.OfType<SeasonsVisualizer>())
+        {
+            seasons.Season = Settings.Season;
+            seasons.TimeOfDay = Settings.SceneTime;
+        }
+    }
 
     /// <summary>Tray quick toggle between what the PC plays and the microphone.</summary>
     public void ToggleMicrophone()

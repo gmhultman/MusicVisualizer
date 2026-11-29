@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using MusicVisualizer.Audio;
 using MusicVisualizer.Visuals;
+using MusicVisualizer.Visuals.Seasons;
 using SkiaSharp;
 
 namespace MusicVisualizer.Settings;
@@ -86,6 +87,12 @@ public sealed class AppSettings
     /// <summary>Boost applied to microphone input (mics are much quieter than playback).</summary>
     public double MicrophoneGain { get; set; } = DefaultMicrophoneGain;
 
+    /// <summary>The Seasons scene's season: Automatic follows today's date.</summary>
+    public SeasonOverride Season { get; set; } = SeasonOverride.Automatic;
+
+    /// <summary>The Seasons scene's time of day: Clock follows the PC's clock.</summary>
+    public TimeOverride SceneTime { get; set; } = TimeOverride.Clock;
+
     public double WindowWidth { get; set; } = 1100;
     public double WindowHeight { get; set; } = 650;
     public double? WindowLeft { get; set; }
@@ -131,6 +138,8 @@ public sealed class AppSettings
         OverlayOpacity = double.IsFinite(OverlayOpacity) ? Math.Clamp(OverlayOpacity, MinOverlayOpacity, 1.0) : 1.0;
         MicrophoneGain = double.IsFinite(MicrophoneGain) ? Math.Clamp(MicrophoneGain, MinMicrophoneGain, MaxMicrophoneGain) : DefaultMicrophoneGain;
         if (!Enum.IsDefined(AudioSource)) AudioSource = AudioSource.Speakers;
+        if (!Enum.IsDefined(Season)) Season = SeasonOverride.Automatic;
+        if (!Enum.IsDefined(SceneTime)) SceneTime = TimeOverride.Clock;
         if (string.IsNullOrWhiteSpace(MicrophoneId)) MicrophoneId = null;
         return this;
     }

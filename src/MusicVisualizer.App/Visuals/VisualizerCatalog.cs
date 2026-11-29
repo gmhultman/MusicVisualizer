@@ -12,10 +12,10 @@ public static class VisualizerCatalog
             // Abstract
             new BarsVisualizer(), new RadialVisualizer(), new ParticlesVisualizer(), new SphereVisualizer(),
             // Nature
-            new FireVisualizer(), new TerrainVisualizer(),
+            new FireVisualizer(), new TerrainVisualizer(), new SeasonsVisualizer(),
             // Scenes
             new FireplaceVisualizer(), new HighwayVisualizer(), new DanceDisasterVisualizer(),
-            new AquariumVisualizer(), new SpaceVisualizer(),
+            new AquariumVisualizer(), new SpaceVisualizer(), new FireworksVisualizer(),
         ];
 
     /// <summary>Groups visualizer indexes by category, in category order; categories with no indexes are left out.</summary>
