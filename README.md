@@ -18,7 +18,7 @@ The app updates itself: it checks for a new version shortly after starting, down
 
 - **System audio capture**: uses WASAPI loopback on the default playback device and follows it automatically when you switch outputs (for example, when you plug in headphones).
 - **Microphone input**: visualize live music, instruments or singing in the room, with a microphone picker, a sensitivity control and a live level meter.
-- **11 visualizers in three groups**
+- **13 visualizers in three groups**
   - *Abstract*
     - **Bars**: classic spectrum bars with peak caps and a floor reflection
     - **Radial**: spectrum spokes radiating from a bass-pulsing core, slowly rotating
@@ -27,12 +27,14 @@ The app updates itself: it checks for a new version shortly after starting, down
   - *Nature*
     - **Fire**: a wall of flames that rises with the music and throws embers on beats
     - **Terrain**: a 3D synthwave landscape built ridge by ridge from the spectrum
+    - **Seasons**: a lakeside landscape that follows the real calendar and clock: spring blossom and flowers, summer sun and fireflies at dusk, falling autumn leaves, and winter snow under the northern lights. The music drives the wind, and beats send gusts through the trees. You can pick a season or time of day in Settings, or watch a whole day go by in two minutes
   - *Scenes*
     - **Fireplace**: a cozy log-cabin Christmas scene with flames, swinging stockings and twinkling lights
     - **Highway**: a car drives over hills generated live from the music, catching air off the crests
     - **Dance Disaster**: a stick figure dances while the room falls apart around it, with things getting knocked off the walls and shelves as the music gets louder; when it calms down, the dancer sweeps up and the room puts itself back together
     - **Aquarium**: a school of fish that darts on the beat, swaying kelp, pulsing jellyfish and a treasure chest that bursts with bubbles on the bass
     - **Space**: a starfighter cruises past planets and through asteroid fields, warping on the drops; when the music gets intense, enemy ships warp in for a laser dogfight
+    - **Fireworks**: fireworks over a city skyline on a river, with each burst landing on the beat and stronger beats making bigger bursts
 - **8 color palettes plus your own**: Neon, Sunset, Aurora, Fire, Ice, Rainbow, Christmas and Candy Cane, plus an optional glow effect.
 - **Custom color palettes**: make your own with 2–6 colors.
 - **Auto-cycle**: change the visualizer and/or colors every few minutes or on each new song, optionally shuffled. New songs are detected from apps that report what's playing to Windows (Spotify, browsers, Media Player and so on), falling back to the silence between tracks.
@@ -41,7 +43,7 @@ The app updates itself: it checks for a new version shortly after starting, down
 - **Desktop overlay**: click-through, either as a strip along the bottom of the screen or full screen, with adjustable **overlay opacity**.
 - **Tray icon and global hotkeys**: control the app even while it's an overlay.
 - **Screensaver blocking**: keeps the display awake while music is playing and lets Windows sleep normally once it's quiet.
-- **Remembers your settings**: visualizer, palette, mode, window position, sound source and microphone, enabled visualizers and palettes, custom palettes, auto-cycle, fade and opacity options are saved to `%APPDATA%\MusicVisualizer\settings.json`.
+- **Remembers your settings**: visualizer, palette, mode, window position, sound source and microphone, enabled visualizers and palettes, custom palettes, auto-cycle, fade, opacity and scene options are saved to `%APPDATA%\MusicVisualizer\settings.json`.
 
 Most options live in the [Settings window](#settings).
 
@@ -59,6 +61,33 @@ Most options live in the [Settings window](#settings).
   <tr>
     <td><img src="docs/media/fireplace.png" alt="Fireplace visualizer" width="100%"><br><b>Fireplace</b></td>
     <td><img src="docs/media/highway-fullscreen.png" alt="Highway visualizer in fullscreen" width="100%"><br><b>Highway</b> in fullscreen, Aurora palette</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/fireworks.png" alt="Fireworks over a city skyline" width="100%"><br><b>Fireworks</b>: bursts land on the beat</td>
+    <td><img src="docs/media/aquarium.png" alt="Aquarium visualizer" width="100%"><br><b>Aquarium</b>, Ice palette</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/space.png" alt="Space visualizer with a starfighter and enemy ship" width="100%"><br><b>Space</b>: an enemy ship warps in</td>
+    <td><img src="docs/media/bars.png" alt="Bars visualizer" width="100%"><br><b>Bars</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/sphere.png" alt="Sphere visualizer" width="100%"><br><b>Sphere</b>, Aurora palette</td>
+    <td><img src="docs/media/fire.png" alt="Fire visualizer" width="100%"><br><b>Fire</b>, Fire palette</td>
+  </tr>
+</table>
+
+### Seasons
+
+The Seasons scene follows the real date and time of day, or you can pick a season and time in Settings.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/seasons-spring.png" alt="Seasons in spring" width="100%"><br>Spring: blossom and wildflowers</td>
+    <td width="50%"><img src="docs/media/seasons-summer.png" alt="Seasons in summer" width="100%"><br>Summer evening: fireflies come out</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/seasons-fall.png" alt="Seasons in fall" width="100%"><br>Fall: leaves turn and blow away</td>
+    <td><img src="docs/media/seasons-winter.png" alt="Seasons on a winter night" width="100%"><br>Winter night: snow and the northern lights</td>
   </tr>
 </table>
 
@@ -96,7 +125,7 @@ Most options live in the [Settings window](#settings).
 | `F11` / `F` | Toggle fullscreen |
 | `Esc` | Leave fullscreen |
 
-Move the mouse to show the toolbar. It has a dropdown for each visualizer category (**Abstract ▾**, **Nature ▾**, **Scenes ▾**); the category that's showing is highlighted.
+Move the mouse to show the toolbar. It has a dropdown for each visualizer category (**Abstract ▾**, **Nature ▾**, **Scenes ▾**); the category that's showing is highlighted. The colors button shows the current palette's name and swatch and opens a palette menu, and **Glow** is highlighted while it's on.
 
 ### Tray icon
 
@@ -104,13 +133,14 @@ Left-click the tray icon to bring back the window. Right-click it for a menu whe
 
 ## Settings
 
-Open the Settings window with the **Settings** button on the toolbar, the `S` key, or **Settings…** in the tray menu. Changes apply immediately.
+Open the Settings window with the **Settings** button on the toolbar, the `S` key, or **Settings…** in the tray menu. Pick a page from the sidebar on the left; changes apply immediately, and Settings reopens on the page you last used.
 
 - **Sound**: listen to what the PC is playing or to a microphone; pick the microphone and its sensitivity, with a live level meter.
 - **Visualizers**: choose which visualizers are switched on, grouped into collapsible categories.
+- **Scenes**: options for individual scenes, such as the season and time of day for **Seasons** (follow the clock, dawn, day, dusk, night, or a two-minute time-lapse of a whole day).
 - **Auto-cycle**: change the visualizer and/or colors on a timer or with each new song, in order or shuffled.
 - **Colors**: create, edit and delete custom palettes, and choose which palettes are included when cycling.
-- **Display**: fade transitions between visualizers, glow, and overlay opacity.
+- **Display**: effects (glow and fade transitions between visualizers) and overlay opacity.
 
 ## Requirements
 
@@ -153,6 +183,7 @@ src/MusicVisualizer.App/
   Settings/   persisted user settings
   Interop/    Win32 P/Invoke declarations
 tests/MusicVisualizer.Tests/   xUnit tests
+tools/Preview/                 renders visualizers offscreen to PNGs (used for the README screenshots)
 .github/workflows/release.yml  builds and publishes a release when a version tag is pushed
 release.ps1                    tags and publishes a new version
 publish.ps1                    local build and install script (no auto-update)
