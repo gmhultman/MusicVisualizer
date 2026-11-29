@@ -7,6 +7,7 @@ using System.Windows.Media;
 using MusicVisualizer.Audio;
 using MusicVisualizer.Settings;
 using MusicVisualizer.Visuals;
+using MusicVisualizer.Visuals.Seasons;
 using SkiaSharp;
 
 namespace MusicVisualizer;
@@ -82,6 +83,9 @@ public partial class SettingsWindow : Window
             foreach (var box in _visualizerBoxes)
                 box.IsChecked = !offV.Contains((string)box.Tag);
             UpdateGroupHeaders();
+
+            SeasonBox.SelectedIndex = (int)S.Season;
+            SceneTimeBox.SelectedIndex = (int)S.SceneTime;
 
             CycleVisualizersBox.SelectedIndex = (int)S.CycleVisualizers;
             CycleColorsBox.SelectedIndex = (int)S.CycleColors;
@@ -225,6 +229,22 @@ public partial class SettingsWindow : Window
             if (!S.DisabledVisualizers.Contains(name, StringComparer.OrdinalIgnoreCase))
                 S.DisabledVisualizers.Add(name);
         }
+        Apply();
+    }
+
+    // ---------------------------------------------------------------- seasons scene
+
+    private void OnSeasonChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || SeasonBox.SelectedIndex < 0) return;
+        S.Season = (SeasonOverride)SeasonBox.SelectedIndex;
+        Apply();
+    }
+
+    private void OnSceneTimeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || SceneTimeBox.SelectedIndex < 0) return;
+        S.SceneTime = (TimeOverride)SceneTimeBox.SelectedIndex;
         Apply();
     }
 

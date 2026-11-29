@@ -2,7 +2,7 @@
 // (above/below), RenderScale and overlay mode, and saves PNGs (window, overlay strip, full-screen overlay)
 // plus average ms/frame. Use it to check how a visualizer looks and how fast it is without running the app.
 //
-//   dotnet run -c Release --project tools/Preview -- <outDir> [name|all] [palette] [glow|noglow] [seconds]
+//   dotnet run -c Release --project tools/Preview -- <outDir> [name|all] [palette] [glow|noglow] [seconds] [date for Seasons]
 //   e.g.  dotnet run -c Release --project tools/Preview -- out/preview Highway Sunset glow 4
 using MusicVisualizer.Audio;
 using MusicVisualizer.Visuals;
@@ -15,6 +15,8 @@ string? only = args.Length > 1 && args[1] != "all" ? args[1] : null;
 string paletteName = args.Length > 2 ? args[2] : "Neon";
 bool glowOn = args.Length <= 3 || args[3] != "noglow";
 double seconds = args.Length > 4 ? double.Parse(args[4]) : 3.27;
+// Optional date/time for the Seasons scene, e.g. "2027-01-20T23:00" (default: now).
+DateTime? sceneDate = args.Length > 5 ? DateTime.Parse(args[5], System.Globalization.CultureInfo.InvariantCulture) : null;
 Directory.CreateDirectory(outDir);
 
 const int SR = 48000;
@@ -87,7 +89,12 @@ void Render(IVisualizer vis, int outW, int outH, bool overlay, string file)
 
 // Fresh instances per render, straight from the app's catalog so new visualizers show up here automatically.
 var all = Enumerable.Range(0, VisualizerCatalog.CreateAll().Count)
-    .Select(i => (Func<IVisualizer>)(() => VisualizerCatalog.CreateAll()[i]))
+    .Select(i => (Func<IVisualizer>)(() =>
+    {
+        var v = VisualizerCatalog.CreateAll()[i];
+        if (v is SeasonsVisualizer seasons && sceneDate is { } d) seasons.Clock = () => d;
+        return v;
+    }))
     .ToArray();
 foreach (var make in all)
 {
