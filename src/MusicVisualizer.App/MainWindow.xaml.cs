@@ -158,6 +158,41 @@ public partial class MainWindow : Window
             VisualizerButtons.Children.Add(button);
         }
         UpdateActiveCategory();
+        UpdateLookButtons();
+    }
+
+    /// <summary>The Colors button shows the current palette; the Glow button is highlighted while glow is on.</summary>
+    private void UpdateLookButtons()
+    {
+        PaletteButton.Content = PaletteLabel(_app.CurrentPalette, "  ▾");
+        GlowButton.Style = (Style)FindResource(_app.Settings.Glow ? "ToolbarButtonActive" : "ToolbarButton");
+        GlowButton.ToolTip = _app.Settings.Glow ? "Glow is on (G)" : "Glow is off (G)";
+    }
+
+    /// <summary>A small gradient swatch followed by the palette's name.</summary>
+    private static System.Windows.Controls.StackPanel PaletteLabel(Palette palette, string suffix = "")
+    {
+        var panel = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        panel.Children.Add(new System.Windows.Controls.Border
+        {
+            Width = 22,
+            Height = 10,
+            CornerRadius = new CornerRadius(3),
+            Background = SettingsWindow.GradientFor(palette.Colors),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
+        });
+        panel.Children.Add(new System.Windows.Controls.TextBlock { Text = palette.Name + suffix, VerticalAlignment = VerticalAlignment.Center });
+        return panel;
+    }
+
+    /// <summary>Palettes ticked in Settings (plus the current one, if it isn't ticked), with the current one checked.</summary>
+    private void OpenPaletteMenu()
+    {
+        var indexes = _app.EnabledPaletteIndexes.ToList();
+        if (!indexes.Contains(_app.PaletteIndex)) indexes.Insert(0, _app.PaletteIndex);
+        OpenToolbarMenu(PaletteButton, indexes.Select(i =>
+            ((object)PaletteLabel(_app.Palettes[i]), i == _app.PaletteIndex, (Action)(() => _app.SetPalette(i)))));
     }
 
     private void UpdateActiveCategory()
@@ -172,10 +207,10 @@ public partial class MainWindow : Window
     }
 
     private void OpenCategoryMenu(System.Windows.Controls.Button button, List<int> indexes) =>
-        OpenToolbarMenu(button, indexes.Select(i => (_app.Visualizers[i].Name, i == _app.VisualizerIndex, (Action)(() => _app.SetVisualizer(i)))));
+        OpenToolbarMenu(button, indexes.Select(i => ((object)_app.Visualizers[i].Name, i == _app.VisualizerIndex, (Action)(() => _app.SetVisualizer(i)))));
 
     /// <summary>Opens a dark dropdown under a toolbar button; the toolbar stays up while it's open.</summary>
-    private void OpenToolbarMenu(System.Windows.Controls.Button button, IEnumerable<(string Name, bool Checked, Action Pick)> items)
+    private void OpenToolbarMenu(System.Windows.Controls.Button button, IEnumerable<(object Header, bool Checked, Action Pick)> items)
     {
         var menu = new System.Windows.Controls.ContextMenu
         {
@@ -199,7 +234,11 @@ public partial class MainWindow : Window
     private void OnNotice(string text)
     {
         ShowHint(text);
-        if (_mode == DisplayMode.Windowed) UpdateActiveCategory(); // the visualizer may have changed
+        if (_mode == DisplayMode.Windowed)
+        {
+            UpdateActiveCategory(); // the visualizer, palette or glow may have changed
+            UpdateLookButtons();
+        }
     }
 
     private void OnSettingsChanged()
@@ -368,7 +407,7 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void OnPaletteClick(object sender, RoutedEventArgs e) => _app.NextPalette();
+    private void OnPaletteClick(object sender, RoutedEventArgs e) => OpenPaletteMenu();
     private void OnSettingsClick(object sender, RoutedEventArgs e) => _app.OpenSettings();
     private void OnGlowClick(object sender, RoutedEventArgs e) => _app.ToggleGlow();
     private void OnFullscreenClick(object sender, RoutedEventArgs e) => ToggleFullscreen();

@@ -24,6 +24,9 @@ public partial class SettingsWindow : Window
     private bool _loading;
     private float _meter;
 
+    /// <summary>The page last shown, so reopening Settings in the same session lands back on it.</summary>
+    private static string _lastPage = "SoundPage";
+
     public SettingsWindow(App app)
     {
         _app = app;
@@ -33,6 +36,7 @@ public partial class SettingsWindow : Window
         BuildVisualizerList();
         BuildMicList();
         Refresh();
+        ShowPage(_lastPage);
 
         var meterTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         meterTimer.Tick += (_, _) => UpdateLevelMeter();
@@ -57,6 +61,26 @@ public partial class SettingsWindow : Window
     private void OnAppNotice(string _) => Refresh();
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    // ---------------------------------------------------------------- pages
+
+    /// <summary>Selects a page by its x:Name (e.g. "ScenesPage"); unknown names fall back to the first page.</summary>
+    public void ShowPage(string pageName)
+    {
+        var item = NavList.Items.Cast<ListBoxItem>().FirstOrDefault(i => (string)i.Tag == pageName)
+                   ?? (ListBoxItem)NavList.Items[0];
+        NavList.SelectedItem = item; // OnNavChanged swaps the visible page
+    }
+
+    private void OnNavChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (NavList.SelectedItem is not ListBoxItem selected) return;
+        foreach (ListBoxItem item in NavList.Items)
+            if (FindName((string)item.Tag) is FrameworkElement page)
+                page.Visibility = ReferenceEquals(item, selected) ? Visibility.Visible : Visibility.Collapsed;
+        _lastPage = (string)selected.Tag;
+        PageScroller.ScrollToTop();
+    }
 
     /// <summary>Writes the settings through the app; the resulting SettingsChanged refreshes this window.</summary>
     private void Apply()
@@ -162,6 +186,7 @@ public partial class SettingsWindow : Window
     /// <summary>Live input meter, so the user can see whether the mic hears anything and set the sensitivity.</summary>
     private void UpdateLevelMeter()
     {
+        if (!SoundPage.IsVisible) return;
         float level = _app.Audio.Frame.Level;
         _meter += (level - _meter) * (level > _meter ? 0.6f : 0.15f);
         LevelBar.Width = Math.Max(0, LevelTrack.ActualWidth * Math.Clamp(_meter, 0f, 1f));
