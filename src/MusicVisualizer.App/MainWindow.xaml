@@ -21,8 +21,10 @@
                 <!-- One dropdown button per visualizer category, generated in code. -->
                 <StackPanel x:Name="VisualizerButtons" Orientation="Horizontal" />
                 <Rectangle Width="1" Fill="#33FFFFFF" Margin="6,2" />
-                <Button Content="Colors" Style="{StaticResource ToolbarButton}" Click="OnPaletteClick" ToolTip="C" />
-                <Button Content="Glow" Style="{StaticResource ToolbarButton}" Click="OnGlowClick" ToolTip="G" />
+                <!-- Shows the current palette (swatch + name) and opens a menu of palettes; C steps to the next. -->
+                <Button x:Name="PaletteButton" Style="{StaticResource ToolbarButton}" Click="OnPaletteClick" ToolTip="Colors (C for next)" />
+                <!-- Highlighted while glow is on. -->
+                <Button x:Name="GlowButton" Content="Glow" Style="{StaticResource ToolbarButton}" Click="OnGlowClick" ToolTip="G" />
                 <Rectangle Width="1" Fill="#33FFFFFF" Margin="6,2" />
                 <Button Content="Fullscreen" Style="{StaticResource ToolbarButton}" Click="OnFullscreenClick" ToolTip="F11 / double-click" />
                 <Button Content="Overlay" Style="{StaticResource ToolbarButton}" Click="OnOverlayClick" ToolTip="O — return with Ctrl+Alt+V or the tray icon" />

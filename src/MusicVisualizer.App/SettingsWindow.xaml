@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Music Visualizer Settings"
         Icon="pack://application:,,,/Assets/app.ico"
-        Width="520" Height="760" MinHeight="300"
+        Width="720" Height="580" MinHeight="300"
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen"
         Background="#101018" Foreground="#E6E6F0"
@@ -26,157 +26,192 @@
             </DockPanel>
         </Border>
 
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="20,0,20,20">
+        <!-- Sidebar: one row per page. Tag = the page's x:Name. -->
+        <Border DockPanel.Dock="Left" Width="160" Background="{StaticResource Dlg.Panel}" BorderBrush="#26263A" BorderThickness="0,0,1,0">
+            <ListBox x:Name="NavList" Style="{StaticResource NavList}" ItemContainerStyle="{StaticResource NavItem}"
+                     Margin="0,12,0,0" SelectionChanged="OnNavChanged">
+                <ListBoxItem Content="Sound" Tag="SoundPage" />
+                <ListBoxItem Content="Visualizers" Tag="VisualizersPage" />
+                <ListBoxItem Content="Scenes" Tag="ScenesPage" />
+                <ListBoxItem Content="Auto-cycle" Tag="CyclePage" />
+                <ListBoxItem Content="Colors" Tag="ColorsPage" />
+                <ListBoxItem Content="Display" Tag="DisplayPage" />
+            </ListBox>
+        </Border>
 
-                <!-- 0. Sound source -->
-                <TextBlock Text="Sound" Style="{StaticResource SectionHeader}" />
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="140" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="50" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+        <ScrollViewer x:Name="PageScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Margin="24,0,24,20">
 
-                    <TextBlock Text="Listen to" VerticalAlignment="Center" />
-                    <ComboBox x:Name="SourceBox" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3" SelectionChanged="OnSourceChanged">
-                        <ComboBoxItem Content="What's playing on this PC" />
-                        <ComboBoxItem Content="Microphone" />
-                    </ComboBox>
+                <!-- Sound -->
+                <StackPanel x:Name="SoundPage">
+                    <TextBlock Text="Sound" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,14" Text="Where the visualizer gets its music from." />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="50" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-                    <TextBlock x:Name="MicLabel" Grid.Row="1" Text="Microphone" VerticalAlignment="Center" />
-                    <ComboBox x:Name="MicBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3"
-                              SelectionChanged="OnMicChanged" DropDownOpened="OnMicDropDownOpened" />
+                        <TextBlock Text="Listen to" VerticalAlignment="Center" />
+                        <ComboBox x:Name="SourceBox" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3" SelectionChanged="OnSourceChanged">
+                            <ComboBoxItem Content="What's playing on this PC" />
+                            <ComboBoxItem Content="Microphone" />
+                        </ComboBox>
 
-                    <TextBlock x:Name="GainLabel" Grid.Row="2" Text="Mic sensitivity" VerticalAlignment="Center" />
-                    <Slider x:Name="GainSlider" Grid.Row="2" Grid.Column="1" Minimum="1" Maximum="20" SmallChange="1" LargeChange="2"
-                            IsSnapToTickEnabled="True" TickFrequency="0.5" VerticalAlignment="Center" Margin="0,6"
-                            ValueChanged="OnGainChanged" />
-                    <TextBlock x:Name="GainText" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        <TextBlock x:Name="MicLabel" Grid.Row="1" Text="Microphone" VerticalAlignment="Center" />
+                        <ComboBox x:Name="MicBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3"
+                                  SelectionChanged="OnMicChanged" DropDownOpened="OnMicDropDownOpened" />
 
-                    <TextBlock Grid.Row="3" Text="Level" VerticalAlignment="Center" />
-                    <Border x:Name="LevelTrack" Grid.Row="3" Grid.Column="1" Height="8" Margin="0,6" CornerRadius="4"
-                            Background="{StaticResource Dlg.Field}" VerticalAlignment="Center">
-                        <Border x:Name="LevelBar" HorizontalAlignment="Left" Width="0" CornerRadius="4" Background="{StaticResource Dlg.Accent}" />
+                        <TextBlock x:Name="GainLabel" Grid.Row="2" Text="Mic sensitivity" VerticalAlignment="Center" />
+                        <Slider x:Name="GainSlider" Grid.Row="2" Grid.Column="1" Minimum="1" Maximum="20" SmallChange="1" LargeChange="2"
+                                IsSnapToTickEnabled="True" TickFrequency="0.5" VerticalAlignment="Center" Margin="0,6"
+                                ValueChanged="OnGainChanged" />
+                        <TextBlock x:Name="GainText" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" />
+
+                        <TextBlock Grid.Row="3" Text="Level" VerticalAlignment="Center" />
+                        <Border x:Name="LevelTrack" Grid.Row="3" Grid.Column="1" Height="8" Margin="0,6" CornerRadius="4"
+                                Background="{StaticResource Dlg.Field}" VerticalAlignment="Center">
+                            <Border x:Name="LevelBar" HorizontalAlignment="Left" Width="0" CornerRadius="4" Background="{StaticResource Dlg.Accent}" />
+                        </Border>
+                    </Grid>
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0"
+                               Text="Use the microphone for live music, instruments or singing in the room. If the level barely moves, raise the sensitivity." />
+                </StackPanel>
+
+                <!-- Visualizers -->
+                <StackPanel x:Name="VisualizersPage" Visibility="Collapsed">
+                    <TextBlock Text="Visualizers" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,14"
+                               Text="Unticked visualizers are hidden from the toolbar, tray menu, arrow keys and cycling." />
+                    <!-- One expandable group per category, generated in code. -->
+                    <StackPanel x:Name="VisualizerGroups" />
+                </StackPanel>
+
+                <!-- Scenes: options for individual scenes. A new scene's options go in their own sub-section here. -->
+                <StackPanel x:Name="ScenesPage" Visibility="Collapsed">
+                    <TextBlock Text="Scenes" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,0" Text="Options for individual scenes." />
+
+                    <TextBlock Text="SEASONS" Style="{StaticResource SubHeader}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="Season" VerticalAlignment="Center" />
+                        <ComboBox x:Name="SeasonBox" Grid.Column="1" Margin="0,3" SelectionChanged="OnSeasonChanged">
+                            <ComboBoxItem Content="Automatic (today's date)" />
+                            <ComboBoxItem Content="Spring" />
+                            <ComboBoxItem Content="Summer" />
+                            <ComboBoxItem Content="Fall" />
+                            <ComboBoxItem Content="Winter" />
+                        </ComboBox>
+
+                        <TextBlock Grid.Row="1" Text="Time of day" VerticalAlignment="Center" />
+                        <ComboBox x:Name="SceneTimeBox" Grid.Row="1" Grid.Column="1" Margin="0,3" SelectionChanged="OnSceneTimeChanged">
+                            <ComboBoxItem Content="Follow the clock" />
+                            <ComboBoxItem Content="Dawn" />
+                            <ComboBoxItem Content="Day" />
+                            <ComboBoxItem Content="Dusk" />
+                            <ComboBoxItem Content="Night" />
+                            <ComboBoxItem Content="Time-lapse (a day in 2 minutes)" />
+                        </ComboBox>
+                    </Grid>
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0"
+                               Text="The Seasons scene normally follows the calendar and the clock. Pick a season or time to see it any day." />
+                </StackPanel>
+
+                <!-- Auto-cycle -->
+                <StackPanel x:Name="CyclePage" Visibility="Collapsed">
+                    <TextBlock Text="Auto-cycle" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,14"
+                               Text="Change the visualizer or colors automatically while music plays." />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="Change visualizer" VerticalAlignment="Center" />
+                        <ComboBox x:Name="CycleVisualizersBox" Grid.Column="1" Margin="0,3" SelectionChanged="OnCycleVisualizersChanged">
+                            <ComboBoxItem Content="Off" />
+                            <ComboBoxItem Content="Every few minutes" />
+                            <ComboBoxItem Content="Each new song" />
+                        </ComboBox>
+
+                        <TextBlock Grid.Row="1" Text="Change colors" VerticalAlignment="Center" />
+                        <ComboBox x:Name="CycleColorsBox" Grid.Row="1" Grid.Column="1" Margin="0,3" SelectionChanged="OnCycleColorsChanged">
+                            <ComboBoxItem Content="Off" />
+                            <ComboBoxItem Content="With each visualizer change" />
+                            <ComboBoxItem Content="Every few minutes" />
+                            <ComboBoxItem Content="Each new song" />
+                        </ComboBox>
+
+                        <TextBlock x:Name="MinutesLabel" Grid.Row="2" Text="Every" VerticalAlignment="Center" />
+                        <StackPanel x:Name="MinutesPanel" Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
+                            <TextBox x:Name="MinutesBox" Width="70" HorizontalContentAlignment="Right"
+                                     LostKeyboardFocus="OnMinutesLostFocus" KeyDown="OnMinutesKeyDown" />
+                            <TextBlock x:Name="MinutesHint" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                    <CheckBox x:Name="ShuffleBox" Margin="0,10,0,3" Content="Shuffle (random order, no repeats until all have played)"
+                              Click="OnShuffleClick" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0"
+                               Text="New songs are detected from apps that show what's playing in Windows (Spotify, browsers, Media Player…); otherwise a short silence between tracks counts." />
+                </StackPanel>
+
+                <!-- Colors -->
+                <StackPanel x:Name="ColorsPage" Visibility="Collapsed">
+                    <TextBlock Text="Colors" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,14"
+                               Text="Ticked palettes are included when stepping or cycling through colors." />
+                    <Border Background="{StaticResource Dlg.Panel}" CornerRadius="6" Padding="6">
+                        <StackPanel x:Name="PaletteList" />
                     </Border>
-                </Grid>
-                <TextBlock Style="{StaticResource Caption}"
-                           Text="Use the microphone for live music, instruments or singing in the room. If the level barely moves, raise the sensitivity." />
+                    <Button Content="New palette…" HorizontalAlignment="Left" Margin="0,10,0,0" Click="OnNewPaletteClick" />
+                </StackPanel>
 
-                <!-- 1. Visualizers -->
-                <TextBlock Text="Visualizers" Style="{StaticResource SectionHeader}" />
-                <!-- One expandable group per category, generated in code. -->
-                <StackPanel x:Name="VisualizerGroups" />
-                <TextBlock Style="{StaticResource Caption}"
-                           Text="Unticked visualizers are hidden from the toolbar, tray menu, arrow keys and cycling." />
+                <!-- Display -->
+                <StackPanel x:Name="DisplayPage" Visibility="Collapsed">
+                    <TextBlock Text="Display" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,0" Text="How the visualizer looks on screen." />
 
-                <!-- 1b. Seasons scene -->
-                <TextBlock Text="Seasons scene" Style="{StaticResource SectionHeader}" />
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="140" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                    <TextBlock Text="EFFECTS" Style="{StaticResource SubHeader}" />
+                    <CheckBox x:Name="GlowBox" Content="Glow" Click="OnGlowClick" />
+                    <CheckBox x:Name="FadeBox" Content="Smooth fade between visualizers" Click="OnFadeClick" />
 
-                    <TextBlock Text="Season" VerticalAlignment="Center" />
-                    <ComboBox x:Name="SeasonBox" Grid.Column="1" Margin="0,3" SelectionChanged="OnSeasonChanged">
-                        <ComboBoxItem Content="Automatic (today's date)" />
-                        <ComboBoxItem Content="Spring" />
-                        <ComboBoxItem Content="Summer" />
-                        <ComboBoxItem Content="Fall" />
-                        <ComboBoxItem Content="Winter" />
-                    </ComboBox>
-
-                    <TextBlock Grid.Row="1" Text="Time of day" VerticalAlignment="Center" />
-                    <ComboBox x:Name="SceneTimeBox" Grid.Row="1" Grid.Column="1" Margin="0,3" SelectionChanged="OnSceneTimeChanged">
-                        <ComboBoxItem Content="Follow the clock" />
-                        <ComboBoxItem Content="Dawn" />
-                        <ComboBoxItem Content="Day" />
-                        <ComboBoxItem Content="Dusk" />
-                        <ComboBoxItem Content="Night" />
-                        <ComboBoxItem Content="Time-lapse (a day in 2 minutes)" />
-                    </ComboBox>
-                </Grid>
-                <TextBlock Style="{StaticResource Caption}"
-                           Text="The Seasons scene normally follows the calendar and the clock. Pick a season or time to see it any day." />
-
-                <!-- 2. Auto-cycle -->
-                <TextBlock Text="Auto-cycle" Style="{StaticResource SectionHeader}" />
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="140" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <TextBlock Text="Change visualizer" VerticalAlignment="Center" />
-                    <ComboBox x:Name="CycleVisualizersBox" Grid.Column="1" Margin="0,3" SelectionChanged="OnCycleVisualizersChanged">
-                        <ComboBoxItem Content="Off" />
-                        <ComboBoxItem Content="Every few minutes" />
-                        <ComboBoxItem Content="Each new song" />
-                    </ComboBox>
-
-                    <TextBlock Grid.Row="1" Text="Change colors" VerticalAlignment="Center" />
-                    <ComboBox x:Name="CycleColorsBox" Grid.Row="1" Grid.Column="1" Margin="0,3" SelectionChanged="OnCycleColorsChanged">
-                        <ComboBoxItem Content="Off" />
-                        <ComboBoxItem Content="With each visualizer change" />
-                        <ComboBoxItem Content="Every few minutes" />
-                        <ComboBoxItem Content="Each new song" />
-                    </ComboBox>
-
-                    <TextBlock x:Name="MinutesLabel" Grid.Row="2" Text="Every" VerticalAlignment="Center" />
-                    <StackPanel x:Name="MinutesPanel" Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
-                        <TextBox x:Name="MinutesBox" Width="70" HorizontalContentAlignment="Right"
-                                 LostKeyboardFocus="OnMinutesLostFocus" KeyDown="OnMinutesKeyDown" />
-                        <TextBlock x:Name="MinutesHint" Margin="8,0,0,0" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Grid>
-                <CheckBox x:Name="ShuffleBox" Margin="0,8,0,3" Content="Shuffle (random order, no repeats until all have played)"
-                          Click="OnShuffleClick" />
-                <TextBlock Style="{StaticResource Caption}"
-                           Text="New songs are detected from apps that show what's playing in Windows (Spotify, browsers, Media Player…); otherwise a short silence between tracks counts." />
-
-                <!-- 3. Colors -->
-                <TextBlock Text="Colors" Style="{StaticResource SectionHeader}" />
-                <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,6"
-                           Text="Ticked palettes are included when stepping or cycling through colors." />
-                <Border Background="#181822" CornerRadius="6" Padding="6">
-                    <StackPanel x:Name="PaletteList" />
-                </Border>
-                <Button Content="New palette…" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnNewPaletteClick" />
-
-                <!-- 4. Display -->
-                <TextBlock Text="Display" Style="{StaticResource SectionHeader}" />
-                <CheckBox x:Name="GlowBox" Content="Glow" Click="OnGlowClick" />
-                <CheckBox x:Name="FadeBox" Content="Smooth fade between visualizers" Click="OnFadeClick" />
-                <Grid Margin="0,8,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="140" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="50" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Overlay opacity" VerticalAlignment="Center" />
-                    <Slider x:Name="OpacitySlider" Grid.Column="1" Minimum="20" Maximum="100" SmallChange="5" LargeChange="10"
-                            IsSnapToTickEnabled="True" TickFrequency="5" VerticalAlignment="Center"
-                            ValueChanged="OnOpacityChanged" />
-                    <TextBlock x:Name="OpacityText" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                </Grid>
-                <TextBlock Style="{StaticResource Caption}" Text="Applies to overlay mode only." />
-            </StackPanel>
+                    <TextBlock Text="OVERLAY MODE" Style="{StaticResource SubHeader}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="50" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Opacity" VerticalAlignment="Center" />
+                        <Slider x:Name="OpacitySlider" Grid.Column="1" Minimum="20" Maximum="100" SmallChange="5" LargeChange="10"
+                                IsSnapToTickEnabled="True" TickFrequency="5" VerticalAlignment="Center"
+                                ValueChanged="OnOpacityChanged" />
+                        <TextBlock x:Name="OpacityText" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+                </StackPanel>
+            </Grid>
         </ScrollViewer>
     </DockPanel>
 </Window>
