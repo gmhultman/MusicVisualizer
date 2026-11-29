@@ -123,6 +123,25 @@ public partial class App : Application
         ShowWindowFor(mode);
     }
 
+    /// <summary>
+    /// Called when the app is launched again while already running: switches out of overlay
+    /// (the usual reason someone relaunches) or restores and focuses the normal window.
+    /// </summary>
+    public void ShowWindowFromRelaunch()
+    {
+        if (Settings.Mode == DisplayMode.Overlay || _window == null)
+        {
+            SetMode(DisplayMode.Windowed);
+            _window?.Activate();
+        }
+        else
+        {
+            if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+            _window.Activate();
+        }
+        RaiseNotice("Already running");
+    }
+
     public void SetOverlayLayout(OverlayLayout layout)
     {
         Settings.OverlayLayout = layout;
