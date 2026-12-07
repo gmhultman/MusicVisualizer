@@ -34,7 +34,7 @@ internal sealed class RainCat : IDisposable
         _sitLeft = 60f;
     }
 
-    private static float Size(in RainLayout L) => L.PropUnit * (L.Strip ? 0.25f : 0.11f);
+    private static float Size(in RainLayout L) => L.PropUnit * (L.Strip ? 0.42f : 0.19f);
 
     public void Update(in RainFrame f, float watchX)
     {
@@ -92,75 +92,141 @@ internal sealed class RainCat : IDisposable
         var L = f.L;
         var c = f.Ctx.Canvas;
         float s = Size(L), b = L.PropBase;
-        _fill.Color = Body.WithAlpha((byte)(255 * _alpha));
-        _stroke.Color = Body.WithAlpha((byte)(255 * _alpha));
-        if (_state == State.Sit) DrawSitting(c, s, b);
-        else DrawWalking(c, s, b, _state == State.WalkIn ? 1 : -1);
-    }
+        bool sitting = _state == State.Sit;
+        int dir = _state == State.WalkIn ? 1 : -1;
+        float bob = sitting ? 0 : MathF.Abs(MathF.Sin(_walkPhase)) * s * 0.015f;
 
-    private void DrawSitting(SKCanvas c, float s, float b)
-    {
-        float x = _x;
-        // Tail first, curling along the sill.
-        _stroke.StrokeWidth = s * 0.07f;
-        _path.Reset();
-        _path.MoveTo(x + s * 0.2f, b - s * 0.04f);
-        _path.CubicTo(x + s * 0.45f, b + s * 0.01f, x + s * 0.62f, b - s * 0.02f - _tail * s * 0.15f,
-            x + s * 0.6f + _tail * s * 0.06f, b - s * 0.12f - _tail * s * 0.25f);
-        c.DrawPath(_path, _stroke);
+        // Candlelight from the right: draw the silhouette in warm light, then again in black shifted away from
+        // the candle, leaving a thin lit edge on the candle side.
+        float rim = MathF.Max(1f, s * 0.022f);
+        SetColor(Rim, 0.55f);
+        if (sitting) SitShape(c, s, b, 0); else WalkShape(c, s, b - bob, dir, 0);
+        SetColor(Body, 1f);
+        if (sitting) SitShape(c, s, b, -rim); else WalkShape(c, s, b - bob, dir, -rim);
 
-        // Body (a pear from behind), shoulders, head and ears.
-        c.DrawOval(x, b - s * 0.3f, s * 0.3f, s * 0.32f, _fill);
-        c.DrawOval(x, b - s * 0.6f, s * 0.2f, s * 0.2f, _fill);
-        float hx = x + _turn * s * 0.05f, hy = b - s * 0.82f, hr = s * 0.16f;
-        c.DrawCircle(hx, hy, hr, _fill);
-        float lean = _turn * s * 0.03f;
-        Ear(c, hx - hr * 0.62f + lean, hy - hr * 0.55f, s * 0.12f, -0.25f + _turn * 0.15f);
-        Ear(c, hx + hr * 0.62f + lean, hy - hr * 0.55f, s * 0.12f, 0.25f + _turn * 0.15f);
-
-        // Candlelight catches the right-hand edge (the candle is to the right).
-        _stroke.Color = Rim.WithAlpha((byte)(90 * _alpha));
-        _stroke.StrokeWidth = MathF.Max(1f, s * 0.025f);
-        c.DrawArc(new SKRect(x - s * 0.3f, b - s * 0.62f, x + s * 0.3f, b + s * 0.02f), -70, 80, false, _stroke);
-        c.DrawArc(new SKRect(hx - hr, hy - hr, hx + hr, hy + hr), -60, 70, false, _stroke);
-        _stroke.Color = Body.WithAlpha((byte)(255 * _alpha));
-    }
-
-    private void DrawWalking(SKCanvas c, float s, float b, int dir)
-    {
-        float x = _x;
-        float bob = MathF.Abs(MathF.Sin(_walkPhase)) * s * 0.02f;
-        float by = b - s * 0.42f - bob;
-        // Legs.
-        _stroke.StrokeWidth = s * 0.06f;
-        for (int k = 0; k < 4; k++)
+        if (!sitting)
         {
-            float lx = x + (k < 2 ? 1 : -1) * dir * s * 0.24f + (k % 2 == 0 ? 0.03f : -0.03f) * s;
-            float swing = MathF.Sin(_walkPhase + k * MathF.PI * 0.5f + (k % 2) * MathF.PI) * s * 0.08f;
-            c.DrawLine(lx, by + s * 0.08f, lx + swing * dir, b, _stroke);
+            // A glint of candlelight in the eye.
+            float ex = _x + dir * s * 0.53f, ey = b - bob - s * 0.64f;
+            _fill.Color = new SKColor(255, 196, 90, (byte)(230 * _alpha));
+            c.DrawCircle(ex, ey, MathF.Max(1f, s * 0.018f), _fill);
         }
-        // Body and head.
-        c.DrawOval(x, by, s * 0.36f, s * 0.15f, _fill);
-        float hx = x + dir * s * 0.4f, hy = by - s * 0.16f, hr = s * 0.13f;
-        c.DrawCircle(hx, hy, hr, _fill);
-        Ear(c, hx - hr * 0.5f, hy - hr * 0.6f, s * 0.1f, -0.2f);
-        Ear(c, hx + hr * 0.5f, hy - hr * 0.6f, s * 0.1f, 0.2f);
-        // Tail held up, with a slight curl.
-        _stroke.StrokeWidth = s * 0.06f;
+    }
+
+    private void SetColor(SKColor color, float alpha)
+    {
+        var col = color.WithAlpha((byte)(255 * alpha * _alpha));
+        _fill.Color = col;
+        _stroke.Color = col;
+    }
+
+    /// <summary>Sitting with its back to us, watching the window: haunches, a pear-shaped back, head and ears, tail curled along the sill.</summary>
+    private void SitShape(SKCanvas c, float s, float b, float dx)
+    {
+        float x = _x + dx;
+        // Tail.
+        Tail(c, x + s * 0.2f, b - s * 0.04f, x + s * 0.5f, b + s * 0.02f,
+            x + s * 0.64f, b - s * 0.04f - _tail * s * 0.15f, x + s * 0.6f + _tail * s * 0.06f, b - s * 0.15f - _tail * s * 0.25f,
+            s * 0.085f, s * 0.035f);
+
+        // Haunches and back.
+        c.DrawOval(x - s * 0.16f, b - s * 0.12f, s * 0.15f, s * 0.12f, _fill);
+        c.DrawOval(x + s * 0.16f, b - s * 0.12f, s * 0.15f, s * 0.12f, _fill);
         _path.Reset();
-        _path.MoveTo(x - dir * s * 0.32f, by - s * 0.04f);
-        _path.CubicTo(x - dir * s * 0.5f, by - s * 0.15f, x - dir * s * 0.55f, by - s * 0.4f,
-            x - dir * s * (0.48f - 0.05f * MathF.Sin(_walkPhase * 0.5f)), by - s * 0.5f);
-        c.DrawPath(_path, _stroke);
+        _path.MoveTo(x - s * 0.26f, b);
+        _path.CubicTo(x - s * 0.37f, b - s * 0.14f, x - s * 0.32f, b - s * 0.42f, x - s * 0.15f, b - s * 0.57f);
+        _path.CubicTo(x - s * 0.09f, b - s * 0.62f, x + s * 0.09f, b - s * 0.62f, x + s * 0.15f, b - s * 0.57f);
+        _path.CubicTo(x + s * 0.32f, b - s * 0.42f, x + s * 0.37f, b - s * 0.14f, x + s * 0.26f, b);
+        _path.Close();
+        c.DrawPath(_path, _fill);
+
+        // Head (turned a little towards the drop it's watching) and ears.
+        float hx = x + _turn * s * 0.05f, hy = b - s * 0.72f;
+        c.DrawOval(hx, hy, s * 0.18f, s * 0.155f, _fill);
+        c.DrawOval(x, b - s * 0.58f, s * 0.12f, s * 0.08f, _fill); // neck
+        float lean = _turn * s * 0.02f;
+        Ear(c, hx - s * 0.1f + lean, hy - s * 0.1f, s * 0.15f, -0.3f + _turn * 0.15f);
+        Ear(c, hx + s * 0.1f + lean, hy - s * 0.1f, s * 0.15f, 0.3f + _turn * 0.15f);
+    }
+
+    /// <summary>Walking along the sill, seen from the side, facing <paramref name="dir"/> (1 = right).</summary>
+    private void WalkShape(SKCanvas c, float s, float b, int dir, float dx)
+    {
+        c.Save();
+        c.Translate(_x + dx, b);
+        c.Scale(dir, 1);
+        float ph = _walkPhase;
+
+        // Legs: diagonal pairs move together (front-left with back-right).
+        Leg(c, s, s * 0.24f, ph, front: true);
+        Leg(c, s, s * 0.28f, ph + MathF.PI, front: true);
+        Leg(c, s, -s * 0.3f, ph + MathF.PI, front: false);
+        Leg(c, s, -s * 0.26f, ph, front: false);
+
+        // Body: back, chest, belly, rump.
+        _path.Reset();
+        _path.MoveTo(-s * 0.46f, -s * 0.4f);
+        _path.CubicTo(-s * 0.3f, -s * 0.57f, s * 0.12f, -s * 0.55f, s * 0.3f, -s * 0.5f);
+        _path.CubicTo(s * 0.4f, -s * 0.47f, s * 0.44f, -s * 0.36f, s * 0.38f, -s * 0.27f);
+        _path.CubicTo(s * 0.2f, -s * 0.17f, -s * 0.18f, -s * 0.19f, -s * 0.36f, -s * 0.24f);
+        _path.CubicTo(-s * 0.5f, -s * 0.28f, -s * 0.54f, -s * 0.35f, -s * 0.46f, -s * 0.4f);
+        _path.Close();
+        c.DrawPath(_path, _fill);
+
+        // Neck, head, muzzle, ears.
+        c.DrawOval(s * 0.36f, -s * 0.52f, s * 0.12f, s * 0.11f, _fill);
+        c.DrawCircle(s * 0.47f, -s * 0.62f, s * 0.14f, _fill);
+        c.DrawOval(s * 0.59f, -s * 0.585f, s * 0.065f, s * 0.048f, _fill);
+        Ear(c, s * 0.4f, -s * 0.72f, s * 0.12f, -0.2f);
+        Ear(c, s * 0.52f, -s * 0.73f, s * 0.12f, 0.15f);
+
+        // Tail held up with a lazy curl, swaying as it walks.
+        float sway = MathF.Sin(ph * 0.5f) * s * 0.05f;
+        Tail(c, -s * 0.46f, -s * 0.4f, -s * 0.72f, -s * 0.46f, -s * 0.72f + sway, -s * 0.85f, -s * 0.6f + sway, -s * 0.96f,
+            s * 0.075f, s * 0.035f);
+        c.Restore();
+    }
+
+    /// <summary>One leg: upper and lower segment with the knee bent, and a paw that lifts as it swings forward.</summary>
+    private void Leg(SKCanvas c, float s, float hipX, float phase, bool front)
+    {
+        float hipY = -s * 0.32f;
+        float swing = MathF.Sin(phase);
+        float pawX = hipX + swing * s * 0.12f;
+        float pawY = -MathF.Max(0, MathF.Cos(phase)) * s * 0.06f;
+        float kneeX = (hipX + pawX) / 2 + (front ? -1 : 1) * s * 0.035f;
+        float kneeY = (hipY + pawY) / 2;
+        _stroke.StrokeWidth = s * 0.085f;
+        c.DrawLine(hipX, hipY, kneeX, kneeY, _stroke);
+        _stroke.StrokeWidth = s * 0.06f;
+        c.DrawLine(kneeX, kneeY, pawX, pawY - s * 0.02f, _stroke);
+        c.DrawOval(pawX + s * 0.015f, pawY - s * 0.018f, s * 0.045f, s * 0.024f, _fill);
+    }
+
+    /// <summary>A tail along a cubic curve, thick at the base and thinner at the tip.</summary>
+    private void Tail(SKCanvas c, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float w0, float w1)
+    {
+        const int n = 10;
+        float px = x0, py = y0;
+        for (int i = 1; i <= n; i++)
+        {
+            float t = i / (float)n, u = 1 - t;
+            float x = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3;
+            float y = u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3;
+            _stroke.StrokeWidth = w0 + (w1 - w0) * t;
+            c.DrawLine(px, py, x, y, _stroke);
+            px = x; py = y;
+        }
     }
 
     private void Ear(SKCanvas c, float x, float y, float h, float tilt)
     {
+        // A slightly curved triangle.
         _path.Reset();
-        float w = h * 0.55f;
-        _path.MoveTo(x - w, y + h * 0.35f);
-        _path.LineTo(x + tilt * h, y - h * 0.65f);
-        _path.LineTo(x + w, y + h * 0.35f);
+        float w = h * 0.5f;
+        _path.MoveTo(x - w, y + h * 0.3f);
+        _path.QuadTo(x - w * 0.5f + tilt * h * 0.5f, y - h * 0.2f, x + tilt * h, y - h * 0.7f);
+        _path.QuadTo(x + w * 0.5f + tilt * h * 0.5f, y - h * 0.2f, x + w, y + h * 0.3f);
         _path.Close();
         c.DrawPath(_path, _fill);
     }
