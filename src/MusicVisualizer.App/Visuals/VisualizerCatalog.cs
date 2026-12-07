@@ -15,7 +15,7 @@ public static class VisualizerCatalog
             new FireVisualizer(), new TerrainVisualizer(), new SeasonsVisualizer(),
             // Scenes
             new FireplaceVisualizer(), new HighwayVisualizer(), new DanceDisasterVisualizer(),
-            new AquariumVisualizer(), new SpaceVisualizer(), new FireworksVisualizer(),
+            new AquariumVisualizer(), new SpaceVisualizer(), new FireworksVisualizer(), new RainVisualizer(),
         ];
 
     /// <summary>Groups visualizer indexes by category, in category order; categories with no indexes are left out.</summary>
