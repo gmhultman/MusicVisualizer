@@ -3,9 +3,9 @@ using SkiaSharp;
 namespace MusicVisualizer.Visuals.Rain;
 
 /// <summary>
-/// Now and then (about once a song, and only when the music isn't loud) a cat strolls along the sill from behind
-/// the plant, sits with its back to us watching the rain, its head following the drops running down the glass and
-/// its tail flicking on the beat, and leaves again when the music gets loud or it gets bored.
+/// Every couple of minutes (first about 30 s in) a cat strolls along the sill from behind the plant, sits with its
+/// back to us watching the rain for a minute or so, its head following the drops running down the glass and its
+/// tail flicking on the beat, then wanders off. A thunderclap startles it and it hurries away.
 /// A silhouette, rim-lit by the candle.
 /// </summary>
 internal sealed class RainCat : IDisposable
@@ -13,7 +13,7 @@ internal sealed class RainCat : IDisposable
     private enum State { Away, WalkIn, Sit, WalkOut }
 
     private State _state = State.Away;
-    private float _x, _alpha, _cool = 45f, _sitLeft, _loudFor, _walkPhase;
+    private float _x, _alpha, _cool = 30f, _sitLeft, _walkPhase, _hurry = 1f;
     private float _tail, _tailV, _turn;
     private readonly SKPaint _fill = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
     private readonly SKPaint _stroke = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round };
@@ -48,8 +48,9 @@ internal sealed class RainCat : IDisposable
         {
             case State.Away:
                 _cool -= dt;
-                if (_cool <= 0 && f.LoudNorm < 0.6f && f.QuietFor < 1f)
+                if (_cool <= 0 && f.Weather.Flash <= 0)
                 {
+                    _hurry = 1f;
                     _state = State.WalkIn;
                     _x = startX;
                     _alpha = 0;
@@ -59,19 +60,21 @@ internal sealed class RainCat : IDisposable
                 _x += speed * dt;
                 _alpha = MathF.Min(1, _alpha + dt * 1.5f);
                 _walkPhase += dt * 7f;
-                if (_x >= L.CatX) { _x = L.CatX; _state = State.Sit; _sitLeft = 40f + 30f * (float)f.Rng.NextDouble(); _loudFor = 0; }
+                if (_x >= L.CatX) { _x = L.CatX; _state = State.Sit; _sitLeft = 40f + 30f * (float)f.Rng.NextDouble(); }
+                if (f.Weather.ThunderJolt) { _state = State.WalkOut; _hurry = 2.2f; } // startled
                 break;
             case State.Sit:
                 _x = L.CatX; // stays on its spot if the window is resized
                 _sitLeft -= dt;
-                _loudFor = f.LoudNorm > 0.8f ? _loudFor + dt : 0;
-                if (_sitLeft <= 0 || _loudFor > 1f) _state = State.WalkOut;
+                if (_sitLeft <= 0) { _state = State.WalkOut; _hurry = 1f; }
+                // A thunderclap startles it off the sill.
+                if (f.Weather.ThunderJolt) { _state = State.WalkOut; _hurry = 2.2f; }
                 break;
             case State.WalkOut:
-                _x -= speed * 1.3f * dt;
-                _walkPhase += dt * 9f;
+                _x -= speed * 1.3f * _hurry * dt;
+                _walkPhase += dt * 9f * _hurry;
                 if (_x < startX + s) _alpha = MathF.Max(0, _alpha - dt * 1.5f);
-                if (_alpha <= 0) { _state = State.Away; _cool = 150f + 150f * (float)f.Rng.NextDouble(); }
+                if (_alpha <= 0) { _state = State.Away; _cool = 90f + 90f * (float)f.Rng.NextDouble(); }
                 break;
         }
 
