@@ -21,7 +21,14 @@ internal sealed class RainCat : IDisposable
     private static readonly SKColor Rim = new(255, 170, 95);
 
     /// <summary>Sitting height is about 0.9 × this.</summary>
-    private static float Size(in RainLayout L) => L.PropUnit * (L.Strip ? 0.6f : 0.31f);
+    internal static float Size(in RainLayout L) => L.PropUnit * (L.Strip ? 0.6f : 0.31f);
+
+    /// <summary>Roughly where the cat is (with a margin), so lights' glow isn't drawn over it.</summary>
+    internal static SKRect Bounds(in RainLayout L)
+    {
+        float s = Size(L);
+        return new SKRect(L.CatX - s * 0.5f, L.PropBase - s * 1.05f, L.CatX + s * 0.5f, L.PropBase);
+    }
 
     public void Update(in RainFrame f, float watchX)
     {
@@ -81,16 +88,6 @@ internal sealed class RainCat : IDisposable
         Shape(c, L.CatX, s, b);
         SetColor(Body);
         Shape(c, L.CatX - rim, s, b);
-
-        // The glow layer sits above the scene: cut the cat out of it, so the street lights' glow behind the
-        // cat doesn't haze over it.
-        if (f.Ctx.GlowCanvas is { } g)
-        {
-            _fill.BlendMode = _stroke.BlendMode = SKBlendMode.DstOut;
-            SetColor(SKColors.Black);
-            Shape(g, L.CatX - rim * 0.5f, s, b);
-            _fill.BlendMode = _stroke.BlendMode = SKBlendMode.SrcOver;
-        }
     }
 
     private void SetColor(SKColor color)
@@ -128,19 +125,25 @@ internal sealed class RainCat : IDisposable
         _path.Close();
         c.DrawPath(_path, _fill);
 
-        // Head (turned a little towards the drop it's watching; ducks at thunder), cheek fur and ears.
+        // Head (turned a little towards the drop it's watching; ducks at thunder) and ears.
         float hx = x + _turn * s * 0.05f, hy = b - s * (0.72f - 0.06f * duck);
+        float hrx = s * 0.18f, hry = s * 0.155f;
         c.DrawOval(x, b - s * 0.58f, s * 0.12f, s * 0.08f, _fill); // neck
-        c.DrawOval(hx, hy, s * 0.18f, s * 0.155f, _fill);
-        c.DrawOval(hx - s * 0.15f, hy + s * 0.04f, s * 0.05f, s * 0.04f, _fill);
-        c.DrawOval(hx + s * 0.15f, hy + s * 0.04f, s * 0.05f, s * 0.04f, _fill);
+        c.DrawOval(hx, hy, hrx, hry, _fill);
 
-        float lean = _turn * s * 0.02f;
-        float flat = duck * 0.5f; // ears go flat and sideways when startled
+        // Ears sit on the head's outline and move with it: as it turns, both slide a little that way.
+        float flat = duck * 0.5f; // flatten and splay when startled
         float twitchL = _twitchEar == 0 ? _earTwitch : 0, twitchR = _twitchEar == 1 ? _earTwitch : 0;
-        float earH = s * 0.15f * (1 - 0.35f * flat);
-        Ear(c, hx - s * (0.1f + 0.03f * flat) + lean, hy - s * 0.1f, earH, -0.3f - flat + _turn * 0.15f - 0.25f * twitchL);
-        Ear(c, hx + s * (0.1f + 0.03f * flat) + lean, hy - s * 0.1f, earH, 0.3f + flat + _turn * 0.15f + 0.25f * twitchR);
+        float earH = s * 0.14f * (1 - 0.35f * flat);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            float ox = side * s * (0.09f + 0.025f * flat) + _turn * s * 0.02f;
+            ox = Math.Clamp(ox, -hrx * 0.6f, hrx * 0.6f);
+            float edgeY = hy - hry * MathF.Sqrt(1 - ox * ox / (hrx * hrx)); // the outline at this x
+            float tilt = side * (0.3f + flat) + _turn * 0.08f + side * 0.25f * (side < 0 ? twitchL : twitchR);
+            // The base sits a little inside the outline so the ear always joins the head.
+            Ear(c, hx + ox, edgeY + earH * 0.05f, earH, tilt);
+        }
     }
 
     /// <summary>A tail along a cubic curve, thick at the base and thinner at the tip.</summary>
@@ -164,10 +167,13 @@ internal sealed class RainCat : IDisposable
     private void Ear(SKCanvas c, float x, float y, float h, float tilt)
     {
         _path.Reset();
-        float w = h * 0.5f;
-        _path.MoveTo(x - w, y + h * 0.3f);
+        float w = h * 0.45f;
+        // The base reaches well down into the head (same colour, so unseen) so the ear never floats off its curve.
+        _path.MoveTo(x - w * 0.3f, y + h * 0.8f);
+        _path.LineTo(x - w, y + h * 0.3f);
         _path.QuadTo(x - w * 0.5f + tilt * h * 0.5f, y - h * 0.2f, x + tilt * h, y - h * 0.7f);
         _path.QuadTo(x + w * 0.5f + tilt * h * 0.5f, y - h * 0.2f, x + w, y + h * 0.3f);
+        _path.LineTo(x + w * 0.3f, y + h * 0.8f);
         _path.Close();
         c.DrawPath(_path, _fill);
     }

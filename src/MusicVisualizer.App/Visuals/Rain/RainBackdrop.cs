@@ -133,9 +133,12 @@ internal sealed class RainBackdrop : IDisposable
         _batch.Draw(c, atlas.Image, _plus);
         if (f.Ctx.GlowCanvas is { } g)
         {
-            _fill.Color = SKColors.White;
+            // The glow layer sits above the whole scene, so skip lights behind the cat (they'd haze over it).
+            var cat = RainCat.Bounds(f.L);
+            cat.Inflate(f.L.PropUnit * 0.06f, f.L.PropUnit * 0.06f);
             for (int i = 0; i < _bokehCount; i += 2)
             {
+                if (!f.L.Overlay && cat.IntersectsWith(new SKRect(_bx[i] - _br[i] * 1.6f, _by[i] - _br[i] * 1.6f, _bx[i] + _br[i] * 1.6f, _by[i] + _br[i] * 1.6f))) continue;
                 _fill.Color = _bColor[i].WithAlpha((byte)(90 + 80 * f.Bass));
                 g.DrawCircle(_bx[i], _by[i], _br[i] * 1.6f, _fill);
             }
