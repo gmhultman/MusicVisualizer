@@ -210,6 +210,21 @@
                                 ValueChanged="OnOpacityChanged" />
                         <TextBlock x:Name="OpacityText" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" />
                     </Grid>
+
+                    <TextBlock Text="IDLE MODE" Style="{StaticResource SubHeader}" />
+                    <CheckBox x:Name="IdleBox" Content="Show the visualizer full screen when the PC is idle" Click="OnIdleClick" />
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Start after" VerticalAlignment="Center" />
+                        <ComboBox x:Name="IdleMinutesBox" Grid.Column="1" Margin="0,3" SelectionChanged="OnIdleMinutesChanged" />
+                        <Button Grid.Column="2" Content="Try it now" Margin="10,3,0,3" MinWidth="90" Click="OnIdleTryClick" />
+                    </Grid>
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0"
+                               Text="After that long without keyboard or mouse input, the visualizer fills your main monitor and any other monitors go dark. Move the mouse or press a key to return. It won't start over a full-screen app, game or presentation, or while a video is playing." />
                 </StackPanel>
             </Grid>
         </ScrollViewer>

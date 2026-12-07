@@ -35,6 +35,8 @@ public sealed class AppSettings
     public const double MinMicrophoneGain = 1;
     public const double MaxMicrophoneGain = 20;
     public const double DefaultMicrophoneGain = 4;
+    public const int MinIdleMinutes = 1;
+    public const int MaxIdleMinutes = 60;
 
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MusicVisualizer", "settings.json");
@@ -93,6 +95,11 @@ public sealed class AppSettings
     /// <summary>The Seasons scene's time of day: Clock follows the PC's clock.</summary>
     public TimeOverride SceneTime { get; set; } = TimeOverride.Clock;
 
+    /// <summary>Idle mode: show the visualizer full screen after <see cref="IdleMinutes"/> without keyboard or mouse input.</summary>
+    public bool IdleModeEnabled { get; set; }
+
+    public int IdleMinutes { get; set; } = 5;
+
     public double WindowWidth { get; set; } = 1100;
     public double WindowHeight { get; set; } = 650;
     public double? WindowLeft { get; set; }
@@ -141,6 +148,7 @@ public sealed class AppSettings
         if (!Enum.IsDefined(Season)) Season = SeasonOverride.Automatic;
         if (!Enum.IsDefined(SceneTime)) SceneTime = TimeOverride.Clock;
         if (string.IsNullOrWhiteSpace(MicrophoneId)) MicrophoneId = null;
+        IdleMinutes = Math.Clamp(IdleMinutes, MinIdleMinutes, MaxIdleMinutes);
         return this;
     }
 

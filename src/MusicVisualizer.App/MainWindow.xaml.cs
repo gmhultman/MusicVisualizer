@@ -20,6 +20,8 @@ public partial class MainWindow : Window
 
     private readonly App _app;
     private readonly DisplayMode _mode;
+    private readonly bool _isIdle;
+    private bool _paused;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromSeconds(2.5) };
 
@@ -39,13 +41,19 @@ public partial class MainWindow : Window
     private readonly Dictionary<VisualizerCategory, System.Windows.Controls.Button> _categoryButtons = [];
     private bool _menuOpen; // a toolbar dropdown is showing, so don't auto-hide the toolbar
 
-    public MainWindow(App app, DisplayMode mode)
+    /// <param name="isIdle">
+    /// The idle-mode window: borderless and topmost over the main monitor, no toolbar or keys, nothing saved.
+    /// It's shown on top of the user's window (which is paused meanwhile) and closed when idle mode ends.
+    /// </param>
+    public MainWindow(App app, DisplayMode mode, bool isIdle = false)
     {
         _app = app;
-        _mode = mode;
+        _mode = isIdle ? DisplayMode.Windowed : mode;
+        _isIdle = isIdle;
         InitializeComponent();
 
-        if (mode == DisplayMode.Overlay) ConfigureOverlay();
+        if (isIdle) ConfigureIdle();
+        else if (mode == DisplayMode.Overlay) ConfigureOverlay();
         else ConfigureWindowed();
 
         Loaded += OnLoaded;
@@ -125,12 +133,59 @@ public partial class MainWindow : Window
         };
     }
 
+    private void ConfigureIdle()
+    {
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        Topmost = true;
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Background = Brushes.Black;
+        // The primary monitor always starts at (0, 0); sized like the full-screen overlay.
+        Left = 0;
+        Top = 0;
+        Width = SystemParameters.PrimaryScreenWidth;
+        Height = SystemParameters.PrimaryScreenHeight;
+        Toolbar.Visibility = Visibility.Collapsed;
+        StatusText.Visibility = Visibility.Collapsed;
+        Cursor = Cursors.None;
+        Root.Opacity = 0; // fades in (see OnLoaded)
+
+        // Keep it out of Alt+Tab.
+        SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            nint ex = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GWL_EXSTYLE);
+            NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GWL_EXSTYLE, ex | NativeMethods.WS_EX_TOOLWINDOW);
+        };
+    }
+
+    /// <summary>Stops drawing (and analysing audio) while idle mode's window is up; the last frame stays on screen.</summary>
+    internal bool Paused
+    {
+        get => _paused;
+        set
+        {
+            if (_paused == value) return;
+            _paused = value;
+            if (!value) _lastTick = _clock.Elapsed.TotalSeconds; // no time jump when drawing resumes
+        }
+    }
+
+    /// <summary>True while this (windowed) window is in its own full-screen mode.</summary>
+    internal bool IsFullscreen => _fullscreen;
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         CompositionTarget.Rendering += OnRendering;
         _lastTick = _clock.Elapsed.TotalSeconds;
 
-        if (_mode == DisplayMode.Windowed)
+        if (_isIdle)
+        {
+            Fade(Root, 1, 1.2);
+            ShowHint("Move the mouse or press a key to return", 2);
+        }
+        else if (_mode == DisplayMode.Windowed)
         {
             ShowHint($"←/→  visualizers   ·   C  colors   ·   G  glow   ·   F11  fullscreen   ·   O  overlay   ·   S  settings", 5);
             OnActivity();
@@ -243,6 +298,7 @@ public partial class MainWindow : Window
 
     private void OnSettingsChanged()
     {
+        if (_isIdle) return;
         if (_mode == DisplayMode.Windowed) RebuildVisualizerButtons();
         else Opacity = _app.Settings.OverlayOpacity;
     }
@@ -257,6 +313,7 @@ public partial class MainWindow : Window
 
     private void OnRendering(object? sender, EventArgs e)
     {
+        if (_paused) return;
         // Rendering can fire more than once per actual frame; only draw once per frame.
         if (e is RenderingEventArgs args)
         {

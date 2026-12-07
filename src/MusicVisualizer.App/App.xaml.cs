@@ -21,6 +21,9 @@ public partial class App : Application
     private AutoCycler? _cycler;
     private MainWindow? _window;
     private SettingsWindow? _settingsWindow;
+    private IdleWatcher? _idleWatcher;
+    private IdleMode? _idle;
+    private bool _idleWasEnabled;
     private readonly Rotation _visualizerShuffle = new();
     private readonly Rotation _paletteShuffle = new();
     private bool _batchingNotices;
@@ -48,6 +51,12 @@ public partial class App : Application
     public int VisualizerIndex { get; private set; }
     public int PaletteIndex { get; private set; }
     public IVisualizer CurrentVisualizer => Visualizers[VisualizerIndex];
+
+    /// <summary>The user's visualizer window (not the idle-mode one).</summary>
+    internal MainWindow? CurrentWindow => _window;
+
+    /// <summary>True while idle mode is showing.</summary>
+    public bool IdleActive => _idle?.Active == true;
     public Palette CurrentPalette => Palettes[PaletteIndex];
 
     /// <summary>Raised when the visualizer, palette or glow changes, so the window can show a hint.</summary>
@@ -83,6 +92,13 @@ public partial class App : Application
         _hotkeys.RegisterCtrlAlt(Key.C, () => NextPalette());
 
         ShowWindowFor(Settings.Mode);
+
+        _idle = new IdleMode(this);
+        _idle.Ended += () => _idleWatcher?.ResetBaseline();
+        _idleWatcher = new IdleWatcher(this, _screensaver);
+        _idleWatcher.IdleReached += () => StartIdleMode();
+        _idleWatcher.EndRequested += () => _idle?.Exit();
+        _idleWasEnabled = Settings.IdleModeEnabled;
 
         Updater.UpdateReady += version => _tray?.ShowMessage($"Version {version} is ready. Restart to update from the tray menu.");
         _ = CheckForUpdatesLaterAsync();
@@ -130,6 +146,7 @@ public partial class App : Application
     /// </summary>
     public void ShowWindowFromRelaunch()
     {
+        _idle?.Exit();
         if (Settings.Mode == DisplayMode.Overlay || _window == null)
         {
             SetMode(DisplayMode.Windowed);
@@ -268,6 +285,9 @@ public partial class App : Application
         ConfigureAudio();
         ConfigureScenes();
         _cycler?.Restart();
+        // Switching idle mode on starts the countdown now, rather than at once on a PC that's been idle a while.
+        if (Settings.IdleModeEnabled && !_idleWasEnabled) _idleWatcher?.ResetBaseline();
+        _idleWasEnabled = Settings.IdleModeEnabled;
         Settings.Save();
         SettingsChanged?.Invoke();
     }
@@ -343,6 +363,7 @@ public partial class App : Application
     /// <summary>Opens the Settings window, or brings it to the front if it's already open.</summary>
     public void OpenSettings()
     {
+        _idle?.Exit();
         if (_settingsWindow != null)
         {
             if (_settingsWindow.WindowState == WindowState.Minimized) _settingsWindow.WindowState = WindowState.Normal;
@@ -355,8 +376,12 @@ public partial class App : Application
         _settingsWindow.Activate();
     }
 
+    /// <summary>Shows the visualizer full screen on the main monitor until the mouse moves or a key is pressed.</summary>
+    public void StartIdleMode() => _idle?.Start(_window);
+
     private void ShowWindowFor(DisplayMode mode)
     {
+        _idle?.Exit();
         var old = _window;
         _window = new MainWindow(this, mode);
         _window.Show();
@@ -371,6 +396,7 @@ public partial class App : Application
 
     public void Quit()
     {
+        _idle?.Exit();
         Settings.Save();
         Updater.ApplyPendingOnExit();
         Shutdown();
@@ -379,6 +405,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _settingsWindow?.Close();
+        _idleWatcher?.Dispose();
         _cycler?.Dispose();
         _songs?.Dispose();
         _screensaver?.Dispose();

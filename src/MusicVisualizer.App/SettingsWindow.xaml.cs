@@ -123,6 +123,10 @@ public partial class SettingsWindow : Window
             FadeBox.IsChecked = S.FadeTransitions;
             OpacitySlider.Value = Math.Round(S.OverlayOpacity * 100);
             OpacityText.Text = $"{Math.Round(OpacitySlider.Value)}%";
+
+            IdleBox.IsChecked = S.IdleModeEnabled;
+            ShowIdleMinutes();
+            IdleMinutesBox.IsEnabled = S.IdleModeEnabled;
         }
         finally { _loading = false; }
     }
@@ -564,4 +568,38 @@ public partial class SettingsWindow : Window
         S.OverlayOpacity = opacity;
         Apply();
     }
+
+    // ---------------------------------------------------------------- idle mode
+
+    private static readonly int[] IdleMinuteChoices = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60];
+
+    /// <summary>Fills the minutes list (adding a hand-edited value that isn't one of the choices) and selects the current one.</summary>
+    private void ShowIdleMinutes()
+    {
+        var values = IdleMinuteChoices.Contains(S.IdleMinutes) ? IdleMinuteChoices : [.. IdleMinuteChoices.Append(S.IdleMinutes).Order()];
+        if (IdleMinutesBox.Items.Count != values.Length)
+        {
+            IdleMinutesBox.Items.Clear();
+            foreach (int m in values)
+                IdleMinutesBox.Items.Add(new ComboBoxItem { Content = m == 1 ? "1 minute" : $"{m} minutes", Tag = m });
+        }
+        foreach (ComboBoxItem item in IdleMinutesBox.Items)
+            if ((int)item.Tag == S.IdleMinutes) IdleMinutesBox.SelectedItem = item;
+    }
+
+    private void OnIdleClick(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        S.IdleModeEnabled = IdleBox.IsChecked == true;
+        Apply();
+    }
+
+    private void OnIdleMinutesChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || IdleMinutesBox.SelectedItem is not ComboBoxItem item) return;
+        S.IdleMinutes = (int)item.Tag;
+        Apply();
+    }
+
+    private void OnIdleTryClick(object sender, RoutedEventArgs e) => _app.StartIdleMode();
 }

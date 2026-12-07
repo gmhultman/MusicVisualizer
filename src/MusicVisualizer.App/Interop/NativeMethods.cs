@@ -35,4 +35,47 @@ internal static partial class NativeMethods
     /// <summary>Keeps the display on and blocks the screensaver while ES_CONTINUOUS | ES_DISPLAY_REQUIRED is set on this thread.</summary>
     [LibraryImport("kernel32.dll")]
     public static partial uint SetThreadExecutionState(uint esFlags);
+
+    // ---- idle mode
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    /// <summary>Tick count (GetTickCount) of the last keyboard or mouse input in this session.</summary>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+    /// <summary>Whether the user is busy with a full-screen app, game or presentation, or away (locked).</summary>
+    [LibraryImport("shell32.dll")]
+    public static partial int SHQueryUserNotificationState(out int pquns);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetCursorPos(out POINT lpPoint);
+
+    public static readonly nint HWND_TOPMOST = -1;
+    public const uint SWP_NOACTIVATE = 0x0010;
+    public const uint SWP_SHOWWINDOW = 0x0040;
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    /// <summary>InformationLevel for <see cref="CallNtPowerInformation"/>: the system-wide execution state (ES_* flags).</summary>
+    public const int SystemExecutionState = 16;
+
+    [LibraryImport("powrprof.dll")]
+    public static partial uint CallNtPowerInformation(int informationLevel, nint inputBuffer, uint inputBufferLength, out uint outputBuffer, uint outputBufferLength);
 }
