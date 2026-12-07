@@ -66,6 +66,8 @@ public class IdleDeciderTests
     {
         Assert.Equal(11u, IdleDecider.IdleMilliseconds(5, uint.MaxValue - 5));
         Assert.Equal(1000u, IdleDecider.IdleMilliseconds(3000, 2000));
+        // Input stamped a moment after "now" is fresh input, not 49 days of idling.
+        Assert.Equal(0u, IdleDecider.IdleMilliseconds(2000, 2016));
     }
 
     [Fact]

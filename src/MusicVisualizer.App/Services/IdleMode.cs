@@ -21,7 +21,9 @@ public sealed class IdleMode
     private readonly Stopwatch _since = new();
     private readonly List<BlackoutWindow> _blackouts = [];
     private MainWindow? _idleWindow, _original;
-    private bool _hidOriginal, _wasActive, _armed, _ending;
+    private bool _hidOriginal, _wasActive, _armed, _ending, _idleWindowClosed;
+    private nint _keyboardHook;
+    private NativeMethods.LowLevelKeyboardProc? _hookProc; // kept alive while the hook is installed
     private NativeMethods.POINT _anchor, _lastPos;
     private uint _lastInput;
 
@@ -39,6 +41,8 @@ public sealed class IdleMode
     public void Start(MainWindow? original)
     {
         if (Active) return;
+        _armed = false;
+        _idleWindowClosed = false;
         _original = original;
         _wasActive = original?.IsActive == true;
         _hidOriginal = false;
@@ -54,10 +58,18 @@ public sealed class IdleMode
 
         _idleWindow = new MainWindow(_app, Settings.DisplayMode.Windowed, isIdle: true);
         HookInput(_idleWindow);
-        _idleWindow.Closed += (_, _) => { if (!_ending) Exit(); };
+        // Closed by something else (Alt+F4, Windows logging off): it's already closing, so Exit mustn't close it again.
+        _idleWindow.Closed += (_, _) => { _idleWindowClosed = true; if (!_ending) Exit(); };
         _idleWindow.Deactivated += (_, _) => { if (_armed) Exit(); };
         _idleWindow.Show();
         _idleWindow.Activate();
+        if (!Active) return; // ended while showing
+
+        // Windows may refuse to bring our window to the front (it limits that for apps the user isn't using),
+        // and then the key that ends idle mode would go to the app underneath. A keyboard hook catches it
+        // wherever the focus is, and swallows it.
+        _hookProc = OnKeyboardHook;
+        _keyboardHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _hookProc, NativeMethods.GetModuleHandle(null), 0);
 
         foreach (var screen in System.Windows.Forms.Screen.AllScreens)
         {
@@ -71,6 +83,16 @@ public sealed class IdleMode
         _armed = false;
         _since.Restart();
         _poll.Start();
+    }
+
+    private nint OnKeyboardHook(int nCode, nint wParam, nint lParam)
+    {
+        if (nCode >= 0 && Active)
+        {
+            if (_armed) _idleWindow!.Dispatcher.BeginInvoke(Exit);
+            return 1; // swallow every key while idle mode is up
+        }
+        return NativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
     }
 
     private void HookInput(Window w)
@@ -105,26 +127,44 @@ public sealed class IdleMode
         if (IdleDecider.ShouldExit(e)) Exit();
     }
 
+    private static void TryClose(Window w)
+    {
+        try { w.Close(); }
+        catch (InvalidOperationException) { /* already closing (Windows logging off) */ }
+    }
+
     /// <summary>Ends the session (safe to call when none is running).</summary>
     public void Exit()
     {
         if (!Active || _ending) return;
         _ending = true;
+        var idle = _idleWindow;
+        var original = _original;
+        _idleWindow = null; // not Active any more, whatever happens below
+        _original = null;
+        _armed = false;
         try
         {
             _poll.Stop();
-            foreach (var b in _blackouts) b.Close();
-            _blackouts.Clear();
-            _idleWindow?.CloseForSwitch();
-            _idleWindow = null;
-
-            if (_original != null)
+            if (_keyboardHook != 0)
             {
-                if (_hidOriginal) _original.Show();
-                _original.Paused = false;
-                if (_wasActive) _original.Activate();
+                NativeMethods.UnhookWindowsHookEx(_keyboardHook);
+                _keyboardHook = 0;
             }
-            _original = null;
+            foreach (var b in _blackouts) TryClose(b);
+            _blackouts.Clear();
+            if (!_idleWindowClosed) idle?.CloseForSwitch();
+
+            if (original != null)
+            {
+                original.Paused = false;
+                try
+                {
+                    if (_hidOriginal) original.Show();
+                    if (_wasActive) original.Activate();
+                }
+                catch (InvalidOperationException) { /* the app is shutting down and the window is closing */ }
+            }
         }
         finally
         {

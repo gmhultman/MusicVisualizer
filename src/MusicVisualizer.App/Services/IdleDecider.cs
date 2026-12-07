@@ -41,8 +41,15 @@ public static class IdleDecider
     /// <summary>The cursor must move at least this far to count (a bumped desk or optical mouse jitter doesn't).</summary>
     public const int MoveThresholdPx = 12;
 
-    /// <summary>Milliseconds between two <c>GetTickCount</c> values, correct across the 49.7-day wrap-around.</summary>
-    public static uint IdleMilliseconds(uint nowTick, uint lastInputTick) => unchecked(nowTick - lastInputTick);
+    /// <summary>
+    /// Milliseconds between two <c>GetTickCount</c> values, correct across the 49.7-day wrap-around. An input
+    /// time slightly after "now" (read in between, or a clock that runs a little ahead) counts as 0, not as ~49 days.
+    /// </summary>
+    public static uint IdleMilliseconds(uint nowTick, uint lastInputTick)
+    {
+        uint d = unchecked(nowTick - lastInputTick);
+        return d > int.MaxValue ? 0 : d;
+    }
 
     public static bool ShouldStart(in IdleInputs i)
     {

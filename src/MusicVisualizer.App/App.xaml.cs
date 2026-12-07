@@ -130,6 +130,7 @@ public partial class App : Application
 
     public void SetMode(DisplayMode mode)
     {
+        _idle?.Exit();
         if (mode == Settings.Mode && _window != null)
         {
             _window.Activate();
@@ -404,6 +405,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _idle?.Exit();
         _settingsWindow?.Close();
         _idleWatcher?.Dispose();
         _cycler?.Dispose();

@@ -55,11 +55,12 @@ public sealed class IdleWatcher : IDisposable
         var s = _app.Settings;
         if (!s.IdleModeEnabled || _app.IdleActive) return;
 
+        uint lastInput = LastInputTick(); // before "now", so new input can't look like it's in the future
         uint now = (uint)Environment.TickCount;
         var inputs = new IdleInputs(
             Enabled: true,
             Active: false,
-            SinceInputMs: IdleDecider.IdleMilliseconds(now, LastInputTick()),
+            SinceInputMs: IdleDecider.IdleMilliseconds(now, lastInput),
             SinceBaselineMs: IdleDecider.IdleMilliseconds(now, _baselineTick),
             IdleMinutes: s.IdleMinutes,
             Notification: QueryNotificationState(),
@@ -83,7 +84,7 @@ public sealed class IdleWatcher : IDisposable
     private static bool OwnDialogOpen()
     {
         foreach (Window w in Application.Current.Windows)
-            if (w.IsVisible && w is not MainWindow && w is not BlackoutWindow) return true;
+            if (w.IsVisible && w.WindowState != WindowState.Minimized && w is not MainWindow && w is not BlackoutWindow) return true;
         return false;
     }
 
