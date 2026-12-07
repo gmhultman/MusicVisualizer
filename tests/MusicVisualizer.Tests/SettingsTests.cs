@@ -261,4 +261,28 @@ public class SettingsTests
         var p = Palette.Create("Clear", [new SKColor(255, 0, 0, 10), new SKColor(0, 255, 0, 0)]);
         Assert.All(p.Colors, c => Assert.Equal((byte)255, c.Alpha));
     }
+
+    [Fact]
+    public void Idle_mode_is_off_by_default_and_round_trips()
+    {
+        var old = AppSettings.FromJson(OldFormat);
+        Assert.False(old.IdleModeEnabled);
+        Assert.Equal(5, old.IdleMinutes);
+
+        var s = new AppSettings { IdleModeEnabled = true, IdleMinutes = 15 };
+        var back = AppSettings.FromJson(s.ToJson());
+        Assert.True(back.IdleModeEnabled);
+        Assert.Equal(15, back.IdleMinutes);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-5, 1)]
+    [InlineData(999, 60)]
+    [InlineData(20, 20)]
+    public void Idle_minutes_are_clamped(int stored, int expected)
+    {
+        var s = AppSettings.FromJson($$"""{"IdleMinutes":{{stored}}}""");
+        Assert.Equal(expected, s.IdleMinutes);
+    }
 }

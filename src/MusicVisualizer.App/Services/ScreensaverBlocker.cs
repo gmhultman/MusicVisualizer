@@ -42,6 +42,25 @@ public sealed class ScreensaverBlocker : IDisposable
             : NativeMethods.ES_CONTINUOUS);
     }
 
+    /// <summary>
+    /// True when another app is asking Windows to keep the display on (for example a browser playing a video).
+    /// Reads the system-wide execution state with this app's own request briefly released, so it isn't
+    /// counted, then restores it.
+    /// </summary>
+    public bool OtherAppKeepsDisplayOn()
+    {
+        if (_blocking) NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS);
+        try
+        {
+            return NativeMethods.CallNtPowerInformation(NativeMethods.SystemExecutionState, 0, 0, out uint state, sizeof(uint)) == 0
+                && (state & NativeMethods.ES_DISPLAY_REQUIRED) != 0;
+        }
+        finally
+        {
+            if (_blocking) NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS | NativeMethods.ES_DISPLAY_REQUIRED);
+        }
+    }
+
     public void Dispose()
     {
         _timer.Stop();
