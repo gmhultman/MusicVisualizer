@@ -42,8 +42,9 @@ The app updates itself: it checks for a new version shortly after starting, down
 - **Smooth fades** between visualizers.
 - **Desktop overlay**: click-through, either as a strip along the bottom of the screen or full screen, with adjustable **overlay opacity**.
 - **Tray icon and global hotkeys**: control the app even while it's an overlay.
+- **Idle mode** (optional): after a few minutes without keyboard or mouse input, the visualizer fills your main monitor and any other monitors go dark, until you move the mouse or press a key. It stays out of the way of full-screen apps, games, presentations and videos.
 - **Screensaver blocking**: keeps the display awake while music is playing and lets Windows sleep normally once it's quiet.
-- **Remembers your settings**: visualizer, palette, mode, window position, sound source and microphone, enabled visualizers and palettes, custom palettes, auto-cycle, fade, opacity and scene options are saved to `%APPDATA%\MusicVisualizer\settings.json`.
+- **Remembers your settings**: visualizer, palette, mode, window position, sound source and microphone, enabled visualizers and palettes, custom palettes, auto-cycle, fade, opacity, idle mode and scene options are saved to `%APPDATA%\MusicVisualizer\settings.json`.
 
 Most options live in the [Settings window](#settings).
 
@@ -140,7 +141,7 @@ Open the Settings window with the **Settings** button on the toolbar, the `S` ke
 - **Scenes**: options for individual scenes, such as the season and time of day for **Seasons** (follow the clock, dawn, day, dusk, night, or a two-minute time-lapse of a whole day).
 - **Auto-cycle**: change the visualizer and/or colors on a timer or with each new song, in order or shuffled.
 - **Colors**: create, edit and delete custom palettes, and choose which palettes are included when cycling.
-- **Display**: effects (glow and fade transitions between visualizers) and overlay opacity.
+- **Display**: effects (glow and fade transitions between visualizers), overlay opacity, and idle mode (on/off, how long to wait, and a "Try it now" button).
 
 ## Requirements
 
