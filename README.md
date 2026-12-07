@@ -35,7 +35,7 @@ The app updates itself: it checks for a new version shortly after starting, down
     - **Aquarium**: a school of fish that darts on the beat, swaying kelp, pulsing jellyfish and a treasure chest that bursts with bubbles on the bass
     - **Space**: a starfighter cruises past planets and through asteroid fields, warping on the drops; when the music gets intense, enemy ships warp in for a laser dogfight
     - **Fireworks**: fireworks over a city skyline on a river, with each burst landing on the beat and stronger beats making bigger bursts
-    - **Rain**: watching the rain from a cozy room with a candle, a steaming mug and a plant on the sill. The rain grows from drizzle to downpour with the music, drops run down the glass and merge, and strong beats bring lightning and thunder. In quiet moments the glass fogs up and someone draws in it, and now and then a cat comes to sit on the sill and watch the drops. As an overlay, the rain runs down your desktop
+    - **Rain**: watching the rain from a cozy room with a candle, a steaming mug and a plant on the sill. The rain grows from drizzle to downpour with the music, drops run down the glass and merge, and strong beats bring lightning and thunder. In quiet moments the glass fogs up and someone draws in it, and a cat sits on the sill watching the drops, its tail swishing to the beat (lightning makes it bristle). As an overlay, the rain runs down your desktop
 - **8 color palettes plus your own**: Neon, Sunset, Aurora, Fire, Ice, Rainbow, Christmas and Candy Cane, plus an optional glow effect.
 - **Custom color palettes**: make your own with 2–6 colors.
 - **Auto-cycle**: change the visualizer and/or colors every few minutes or on each new song, optionally shuffled. New songs are detected from apps that report what's playing to Windows (Spotify, browsers, Media Player and so on), falling back to the silence between tracks.
@@ -77,7 +77,7 @@ Most options live in the [Settings window](#settings).
   </tr>
   <tr>
     <td><img src="docs/media/rain.png" alt="Rain on a window seen from a cozy room" width="100%"><br><b>Rain</b>, Sunset palette</td>
-    <td><img src="docs/media/rain-quiet.png" alt="Rain scene in a quiet moment: fogged glass with a heart drawn in it and a cat on the sill" width="100%"><br>…in a quiet moment: a doodle in the fog, and a visitor</td>
+    <td><img src="docs/media/rain-quiet.png" alt="Rain scene in a quiet moment: fogged glass with a heart drawn in it and a cat on the sill" width="100%"><br>…in a quiet moment: a doodle in the fog</td>
   </tr>
 </table>
 

@@ -7,7 +7,7 @@ namespace MusicVisualizer.Visuals;
 /// Rain on a window, seen from a cozy room: a blurred, rainy street outside, drops landing, merging and sliding
 /// down the glass, and a candle, a steaming mug and a plant on the sill. The rain grows from drizzle to downpour
 /// with the music, strong beats in loud passages bring lightning and thunder, and in quiet moments someone draws
-/// in the fogged-up glass. A cat drops by now and then.
+/// in the fogged-up glass. A cat sits on the sill watching it all.
 /// <para>Layers: <see cref="RainBackdrop"/> (outside), <see cref="RainGlass"/> (drops, fog, doodle),
 /// <see cref="RainRoom"/> (frame, sill, props) and <see cref="RainCat"/>. The weather state is in
 /// <see cref="RainWeather"/>. In overlay mode only the rain streaks and drops are drawn, running down the desktop.</para>
@@ -34,13 +34,8 @@ public sealed class RainVisualizer : IVisualizer
     /// <summary>Preview/debug: pretend the music is silent (fog, doodle).</summary>
     public bool ForceQuiet { get; set; }
 
-    /// <summary>Preview/debug: start with a doodle in the fog and the cat on the sill.</summary>
-    public void ShowExtras(bool doodle, bool cat)
-    {
-        _startDoodle = doodle;
-        _summonCat = cat;
-    }
-    private bool _summonCat;
+    /// <summary>Preview/debug: start with a doodle in the fog.</summary>
+    public void ShowExtras(bool doodle) => _startDoodle = doodle;
 
     /// <summary>Preview/debug: strike lightning once the scene has run this many seconds.</summary>
     public float? StrikeAt { get; set; }
@@ -73,7 +68,6 @@ public sealed class RainVisualizer : IVisualizer
         }
 
         if (_startDoodle) { _startDoodle = false; _glass.StartDoodle(f); }
-        if (_summonCat) { _summonCat = false; _cat.Summon(L); }
         _cat.Update(f, _glass.WatchX);
 
         _backdrop.Draw(f, _atlas);

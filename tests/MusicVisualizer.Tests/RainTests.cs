@@ -59,7 +59,7 @@ public class RainTests
     public void Renders_without_errors_and_keeps_the_drop_count_capped(int w, int h, bool overlay)
     {
         var vis = new RainVisualizer();
-        vis.ShowExtras(doodle: true, cat: true);
+        vis.ShowExtras(doodle: true);
         var frame = new AudioFrame(32);
         using var surface = SKSurface.Create(new SKImageInfo(w, h));
         using var glow = SKSurface.Create(new SKImageInfo(w / 4, h / 4));

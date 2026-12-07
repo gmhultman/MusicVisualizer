@@ -53,7 +53,7 @@ internal readonly record struct RainLayout(
     public float CandleX => W * (Strip ? 0.8f : 0.72f);
     public float MugX => W * (Strip ? 0.9f : 0.82f);
     public float PlantX => W * 0.14f;
-    public float CatX => W * (Strip ? 0.45f : 0.47f);
+    public float CatX => W * (Strip ? 0.45f : 0.33f);
 
     /// <summary>Size unit for props on the sill (candle, mug, cat), so they fit a thin strip sill too.</summary>
     public float PropUnit => Strip ? H * 0.55f : Unit;

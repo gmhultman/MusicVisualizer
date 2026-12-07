@@ -93,12 +93,12 @@ var all = Enumerable.Range(0, VisualizerCatalog.CreateAll().Count)
     {
         var v = VisualizerCatalog.CreateAll()[i];
         if (v is SeasonsVisualizer seasons && sceneDate is { } d) seasons.Clock = () => d;
-        // Rain's occasional extras on demand: RAIN_EXTRAS=1 (doodle in the fog + the cat), RAIN_QUIET=1 (silent music),
+        // Rain's occasional extras on demand: RAIN_EXTRAS=1 (a doodle in the fog), RAIN_QUIET=1 (silent music),
         // RAIN_FLASH=<seconds> (lightning).
         if (v is RainVisualizer rain)
         {
             rain.ForceQuiet = Environment.GetEnvironmentVariable("RAIN_QUIET") == "1";
-            if (Environment.GetEnvironmentVariable("RAIN_EXTRAS") == "1") rain.ShowExtras(doodle: true, cat: true);
+            if (Environment.GetEnvironmentVariable("RAIN_EXTRAS") == "1") rain.ShowExtras(doodle: true);
             // RAIN_FLASH=<seconds>: lightning at that time (e.g. 0.05 s before the end of the run to catch the flash).
             if (float.TryParse(Environment.GetEnvironmentVariable("RAIN_FLASH"), System.Globalization.CultureInfo.InvariantCulture, out float at)) rain.StrikeAt = at;
         }
