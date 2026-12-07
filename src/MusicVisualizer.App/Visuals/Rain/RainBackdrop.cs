@@ -83,7 +83,6 @@ internal sealed class RainBackdrop : IDisposable
             _fill.BlendMode = SKBlendMode.Screen;
             c.DrawRect(L.Glass, _fill);
             _fill.BlendMode = SKBlendMode.SrcOver;
-            f.Ctx.GlowCanvas?.DrawRect(L.Glass, _fill);
         }
 
         DrawBokeh(f, atlas);

@@ -32,6 +32,8 @@ internal sealed class RainGlass : IDisposable
     private float _cell;
 
     private SKRect _area;
+    private float _unit;
+    private bool _overlay;
     private float _spawnDebt;
     private bool _seeded;
 
@@ -61,7 +63,8 @@ internal sealed class RainGlass : IDisposable
     public void Update(in RainFrame f)
     {
         var L = f.L;
-        if (L.Glass != _area) Reset(L);
+        if (L.Overlay != _overlay || _area.Width <= 0) Reset(L);
+        else if (L.Glass != _area) Rescale(L);
         if (!_seeded) Seed(f);
 
         float dt = f.Dt;
@@ -115,7 +118,13 @@ internal sealed class RainGlass : IDisposable
             _drops.Age[i] += dt;
             float r = _drops.R[i];
             if (_drops.Slide[i] == 0 && r > rSlide) { _drops.Slide[i] = 1; _drops.Stall[i] = 0.2f * (float)rng.NextDouble(); }
-            if (_drops.Slide[i] == 0) continue;
+            if (_drops.Slide[i] == 0)
+            {
+                // Still drops slowly evaporate, so the glass never fills up with drops that can't move.
+                _drops.R[i] = r * MathF.Exp(-dt / 90f);
+                if (_drops.R[i] < u * 0.0025f) _drops.RemoveAt(i);
+                continue;
+            }
 
             if (_drops.Stall[i] > 0)
             {
@@ -256,14 +265,39 @@ internal sealed class RainGlass : IDisposable
         }
     }
 
-    private void Reset(in RainLayout L)
+    /// <summary>The window was resized: move everything on the glass with it rather than wiping it.</summary>
+    private void Rescale(in RainLayout L)
+    {
+        var old = _area;
+        float sx = L.Glass.Width / old.Width, sy = L.Glass.Height / MathF.Max(1, old.Height);
+        float sr = _unit > 0 ? L.Unit / _unit : 1;
+        foreach (var pool in new[] { _drops, _beads, _splashes })
+            for (int i = 0; i < pool.Count; i++)
+            {
+                pool.X[i] = L.Glass.Left + (pool.X[i] - old.Left) * sx;
+                pool.Y[i] = L.Glass.Top + (pool.Y[i] - old.Top) * sy;
+                pool.R[i] *= sr;
+                pool.Vy[i] *= sr;
+            }
+        SetArea(L);
+        _doodle.Reset();
+    }
+
+    private void SetArea(in RainLayout L)
     {
         _area = L.Glass;
-        _drops.Clear(); _beads.Clear(); _splashes.Clear();
+        _unit = L.Unit;
+        _overlay = L.Overlay;
         _cell = MathF.Max(4f, L.Unit * 0.05f);
         _cols = Math.Max(1, (int)MathF.Ceiling(_area.Width / _cell));
         _rows = Math.Max(1, (int)MathF.Ceiling(_area.Height / _cell));
-        _cellHead = new int[_cols * _rows];
+        if (_cellHead.Length != _cols * _rows) _cellHead = new int[_cols * _rows];
+    }
+
+    private void Reset(in RainLayout L)
+    {
+        SetArea(L);
+        _drops.Clear(); _beads.Clear(); _splashes.Clear();
         _seeded = false;
         _doodle.Reset();
     }
@@ -422,6 +456,7 @@ internal sealed class RainGlass : IDisposable
     public void Dispose()
     {
         _fogEdge?.Dispose(); _fogFull?.Dispose();
+        _doodle.Dispose();
         _spritePaint.Dispose(); _fogPaint.Dispose(); _wipe.Dispose();
     }
 }

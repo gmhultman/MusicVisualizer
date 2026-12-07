@@ -81,4 +81,26 @@ public class RainTests
         Assert.True(vis.DropCount > 0);
         Assert.True(vis.Weather.Strikes > 0);
     }
+
+    [Fact]
+    public void The_room_stays_opaque_after_a_resize()
+    {
+        // The room image is rebuilt on resize, after frames have left paints translucent (glow, lightning).
+        var vis = new RainVisualizer { StrikeAt = 0.2f };
+        var frame = new AudioFrame(32) { Level = 0.3f, Bass = 0.5f };
+        foreach (var (w, h) in new[] { (960, 540), (800, 450) })
+        {
+            using var surface = SKSurface.Create(new SKImageInfo(w, h));
+            using var glow = SKSurface.Create(new SKImageInfo(w / 4, h / 4));
+            for (int i = 0; i < 30; i++)
+            {
+                surface.Canvas.Clear(SKColors.Transparent);
+                vis.Render(new RenderContext(surface.Canvas, w, h, 1f, frame, Palette.All[0], Dt, glow.Canvas, false));
+            }
+            using var bmp = new SKBitmap(w, h);
+            surface.ReadPixels(bmp.Info, bmp.GetPixels(), bmp.RowBytes, 0, 0);
+            Assert.Equal(255, bmp.GetPixel(4, 4).Alpha);         // the wall, top left
+            Assert.Equal(255, bmp.GetPixel(w / 2, h - 4).Alpha); // the wall below the sill
+        }
+    }
 }

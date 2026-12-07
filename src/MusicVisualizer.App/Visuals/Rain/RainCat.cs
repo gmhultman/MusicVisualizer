@@ -62,6 +62,7 @@ internal sealed class RainCat : IDisposable
                 if (_x >= L.CatX) { _x = L.CatX; _state = State.Sit; _sitLeft = 40f + 30f * (float)f.Rng.NextDouble(); _loudFor = 0; }
                 break;
             case State.Sit:
+                _x = L.CatX; // stays on its spot if the window is resized
                 _sitLeft -= dt;
                 _loudFor = f.LoudNorm > 0.8f ? _loudFor + dt : 0;
                 if (_sitLeft <= 0 || _loudFor > 1f) _state = State.WalkOut;

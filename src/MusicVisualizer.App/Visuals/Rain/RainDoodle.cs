@@ -26,7 +26,17 @@ internal sealed class RainDoodle
 
     public bool Active => _shape != null;
 
-    public void Reset() { _shape = null; }
+    public void Reset() { _shape = null; ReleaseShader(); }
+
+    /// <summary>Lets go of the backdrop image the wipe shader holds (it's a full-size image).</summary>
+    private void ReleaseShader()
+    {
+        _shader?.Dispose();
+        _shader = null;
+        _shaderImage = null;
+    }
+
+    public void Dispose() => ReleaseShader();
 
     public void Update(in RainFrame f, float fog, RainDropPool drops)
     {
@@ -61,7 +71,7 @@ internal sealed class RainDoodle
                 maxA = MathF.Max(maxA, a[k]);
             }
         }
-        if (_progress >= 1 && maxA < 0.02f) { _shape = null; _since = 0; }
+        if (_progress >= 1 && maxA < 0.02f) { _shape = null; _since = 0; ReleaseShader(); }
     }
 
     /// <summary>Starts a doodle now (the preview tool uses it, too).</summary>

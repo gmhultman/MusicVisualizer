@@ -196,6 +196,8 @@ internal sealed class RainRoom : IDisposable
         if (_room != null && _key == (L.W, L.H, L.Strip)) return;
         _key = (L.W, L.H, L.Strip);
         _room?.Dispose();
+        _fill.BlendMode = SKBlendMode.SrcOver;
+        _fill.Shader = null;
         int w = Math.Max(1, (int)L.W), h = Math.Max(1, (int)L.H);
         using var s = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
         var c = s.Canvas;
@@ -220,6 +222,7 @@ internal sealed class RainRoom : IDisposable
         var (wx, wy) = Wick(L);
         using var shader = SKShader.CreateRadialGradient(new SKPoint(wx, wy), MathF.Max(L.W, L.H) * 0.75f,
             [new SKColor(104, 70, 46), new SKColor(62, 42, 32), new SKColor(30, 22, 20)], [0f, 0.4f, 1f], SKShaderTileMode.Clamp);
+        _fill.Color = SKColors.Black; // opaque: the shader supplies the colour (Draw leaves _fill translucent)
         _fill.Shader = shader;
         c.DrawPath(wall, _fill);
         _fill.Shader = null;
@@ -236,6 +239,7 @@ internal sealed class RainRoom : IDisposable
         using (var shader = SKShader.CreateLinearGradient(new SKPoint(outer.Left, 0), new SKPoint(outer.Right, 0),
                    [ColorUtil.Darken(Wood, 0.3f), Wood, new SKColor(128, 82, 46)], [0f, 0.5f, 1f], SKShaderTileMode.Clamp))
         {
+            _fill.Color = SKColors.Black; // opaque: the shader supplies the colour
             _fill.Shader = shader;
             c.DrawPath(frame, _fill);
             _fill.Shader = null;
@@ -292,6 +296,7 @@ internal sealed class RainRoom : IDisposable
         using (var shader = SKShader.CreateLinearGradient(new SKPoint(0, L.SillTop), new SKPoint(0, L.SillFront),
                    [new SKColor(92, 60, 36), new SKColor(140, 94, 56)], [0f, 1f], SKShaderTileMode.Clamp))
         {
+            _fill.Color = SKColors.Black; // opaque: the shader supplies the colour
             _fill.Shader = shader;
             c.DrawPath(_path, _fill);
             _fill.Shader = null;
@@ -306,6 +311,7 @@ internal sealed class RainRoom : IDisposable
         using (var shader = SKShader.CreateLinearGradient(new SKPoint(0, L.ApronBottom), new SKPoint(0, L.ApronBottom + L.Unit * 0.04f),
                    [new SKColor(0, 0, 0, 90), new SKColor(0, 0, 0, 0)], [0f, 1f], SKShaderTileMode.Clamp))
         {
+            _fill.Color = SKColors.Black; // opaque: the shader supplies the colour
             _fill.Shader = shader;
             c.DrawRect(g.Left - over - front, L.ApronBottom, g.Width + 2 * (over + front), L.Unit * 0.04f, _fill);
             _fill.Shader = null;
@@ -326,6 +332,7 @@ internal sealed class RainRoom : IDisposable
         using (var shader = SKShader.CreateLinearGradient(new SKPoint(x - cw / 2, 0), new SKPoint(x + cw / 2, 0),
                    [new SKColor(205, 180, 150), new SKColor(245, 228, 200), new SKColor(200, 170, 135)], [0f, 0.55f, 1f], SKShaderTileMode.Clamp))
         {
+            _fill.Color = SKColors.Black; // opaque: the shader supplies the colour
             _fill.Shader = shader;
             c.DrawRect(x - cw / 2, top, cw, ch, _fill);
             _fill.Shader = null;
@@ -353,6 +360,7 @@ internal sealed class RainRoom : IDisposable
         using (var shader = SKShader.CreateLinearGradient(new SKPoint(x - mw / 2, 0), new SKPoint(x + mw / 2, 0),
                    [new SKColor(200, 96, 72), new SKColor(160, 62, 50), new SKColor(90, 34, 30)], [0f, 0.45f, 1f], SKShaderTileMode.Clamp))
         {
+            _fill.Color = SKColors.Black; // opaque: the shader supplies the colour
             _fill.Shader = shader;
             c.DrawRoundRect(x - mw / 2, b - mh, mw, mh, mw * 0.08f, mw * 0.08f, _fill);
             _fill.Shader = null;
@@ -404,6 +412,7 @@ internal sealed class RainRoom : IDisposable
         using (var shader = SKShader.CreateLinearGradient(new SKPoint(x - pw / 2, 0), new SKPoint(x + pw / 2, 0),
                    [new SKColor(120, 62, 42), new SKColor(168, 90, 58), new SKColor(196, 112, 70)], [0f, 0.5f, 1f], SKShaderTileMode.Clamp))
         {
+            _fill.Color = SKColors.Black; // opaque: the shader supplies the colour
             _fill.Shader = shader;
             c.DrawPath(_path, _fill);
             _fill.Shader = null;
