@@ -1,0 +1,82 @@
+// TV bridge, proof of concept: captures whatever this PC plays (WASAPI loopback) and streams it to a web
+// page on the TV, which plays the music and draws a visualizer from it. Run it, then open the address it
+// prints in the TV's web browser. See README.md.
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using MusicVisualizer.TvBridge;
+
+const int Port = 8765;
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = AppContext.BaseDirectory,
+    WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot"),
+});
+builder.WebHost.UseUrls($"http://0.0.0.0:{Port}");
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+
+var hub = new ClientHub();
+using var audio = new LoopbackStreamer(hub);
+
+var app = builder.Build();
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // The TV browser caches aggressively; always fetch the latest page while we're iterating.
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-store",
+});
+app.Map("/ws", async ctx =>
+{
+    if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
+    using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+    await hub.ServeAsync(ws, audio.HelloJson, ctx.Connection.RemoteIpAddress, ctx.RequestAborted);
+});
+
+await app.StartAsync();
+audio.Start();
+
+Console.WriteLine();
+Console.WriteLine("Music Visualizer TV bridge (proof of concept)");
+Console.WriteLine($"Capturing: {audio.DeviceName}  ({audio.FormatText})");
+Console.WriteLine();
+Console.WriteLine("On the TV, open the web browser and go to:");
+foreach (var ip in LanAddresses()) Console.WriteLine($"    http://{ip}:{Port}");
+Console.WriteLine();
+Console.WriteLine("If Windows asks about the firewall, allow it on private networks. Ctrl+C to stop.");
+Console.WriteLine();
+
+// A status line every second: who's connected and whether sound is coming through.
+using var cts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+try
+{
+    while (!cts.IsCancellationRequested)
+    {
+        await Task.Delay(1000, cts.Token);
+        double db = audio.TakePeakDb();
+        string level = db <= -90 ? "silent" : $"{db,5:0} dB";
+        Console.Write($"\r  TV clients: {hub.Count}   level: {level,-8}   sent: {audio.KbpsLastSecond(),5:0} kbps      ");
+    }
+}
+catch (OperationCanceledException) { }
+
+Console.WriteLine();
+audio.Stop();
+await app.StopAsync();
+
+static IEnumerable<string> LanAddresses() =>
+    NetworkInterface.GetAllNetworkInterfaces()
+        .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+        // Skip virtual adapters (Hyper-V/WSL, VPNs, VirtualBox): the TV can't reach those addresses.
+        .Where(n => !n.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
+                 && !n.Name.StartsWith("vEthernet", StringComparison.OrdinalIgnoreCase)
+                 && n.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
+        .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+        .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
+        .Select(a => a.Address.ToString())
+        .Where(a => !a.StartsWith("169.254.")) // link-local: not reachable from the TV
+        .DefaultIfEmpty("<this PC's IP address>");

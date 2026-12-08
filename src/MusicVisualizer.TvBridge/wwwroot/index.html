@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Visualizer — TV</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: Segoe UI, Roboto, Arial, sans-serif; color: #fff; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #start { position: fixed; inset: 0; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column;
+           align-items: center; justify-content: center; background: rgba(0,0,0,.82); text-align: center; cursor: pointer; }
+  #start h1 { font-size: 64px; font-weight: 600; margin: 0 0 18px; }
+  #start p { font-size: 30px; opacity: .8; margin: 6px; }
+  #status { position: fixed; left: 32px; bottom: 26px; font-size: 24px; line-height: 1.5; opacity: .85;
+            background: rgba(0,0,0,.55); padding: 10px 16px; border-radius: 10px; white-space: pre; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="start">
+  <h1>Music Visualizer</h1>
+  <p>Press <b>OK</b> on the remote (or click) to start</p>
+  <p style="font-size:22px;opacity:.6">Up / Down: more or less buffering &nbsp;·&nbsp; any other key: show or hide status</p>
+</div>
+<div id="status">Connecting…</div>
+
+<script>
+// Proof of concept. Plain ES2017 on purpose: the 2020 Samsung TV browser is about Chrome 69.
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('c');
+  var g = canvas.getContext('2d');
+  var startEl = document.getElementById('start');
+  var statusEl = document.getElementById('status');
+
+  var ctx = null, analyser = null, master = null, freq = null;
+  var ws = null, connected = false, hello = null;
+  var playhead = 0;                 // AudioContext time where the next chunk will start
+  var targetBuffer = 0.30;          // seconds of audio kept queued (absorbs Wi-Fi jitter)
+  var chunks = 0, resyncs = 0, dropped = 0, bytes = 0, lastBytes = 0, kbps = 0;
+  var lastChunkAt = 0, statusHideAt = 0, statusPinned = false;
+
+  // ---------------------------------------------------------------- start (needs a key press: browsers only allow sound after one)
+
+  function start() {
+    if (ctx) return;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+    master = ctx.createGain();
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0.72;
+    freq = new Uint8Array(analyser.frequencyBinCount);
+    master.connect(analyser);
+    analyser.connect(ctx.destination);
+    if (ctx.resume) ctx.resume();
+    startEl.classList.add('hidden');
+    var el = document.documentElement;
+    var fs = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (fs) { try { fs.call(el); } catch (e) { } }
+    showStatus(6);
+    connect();
+  }
+
+  // ---------------------------------------------------------------- network
+
+  function connect() {
+    setStatus('Connecting to ' + location.host + '…');
+    ws = new WebSocket('ws://' + location.host + '/ws');
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = function () { connected = true; showStatus(6); };
+    ws.onmessage = function (e) {
+      if (typeof e.data === 'string') { hello = JSON.parse(e.data); return; }
+      onAudio(e.data);
+    };
+    ws.onclose = function () {
+      connected = false;
+      showStatus(0, true);
+      setTimeout(connect, 2000); // the bridge was restarted or Wi-Fi blipped: keep trying
+    };
+    ws.onerror = function () { };
+  }
+
+  function onAudio(buf) {
+    var dv = new DataView(buf);
+    if (dv.getUint8(0) !== 1) return;
+    var channels = dv.getUint8(1);
+    var rate = dv.getUint32(4, true);
+    var pcm = new Int16Array(buf, 16);
+    var frames = pcm.length / channels | 0;
+    if (frames === 0) return;
+    chunks++; bytes += buf.byteLength; lastChunkAt = performance.now();
+
+    var now = ctx.currentTime;
+    if (playhead < now + 0.02) {
+      // Ran dry (music paused on the PC, or a Wi-Fi hiccup): start again a buffer's length ahead.
+      if (chunks > 1) resyncs++;
+      playhead = now + targetBuffer;
+    } else if (playhead - now > targetBuffer + 0.5) {
+      // Too far behind (the clocks drift apart slowly): skip this chunk to catch up.
+      dropped++;
+      return;
+    }
+
+    var ab = ctx.createBuffer(2, frames, rate);
+    var l = ab.getChannelData(0), r = ab.getChannelData(1);
+    for (var i = 0, j = 0; i < frames; i++, j += channels) {
+      l[i] = pcm[j] / 32768;
+      r[i] = (channels > 1 ? pcm[j + 1] : pcm[j]) / 32768;
+    }
+    var src = ctx.createBufferSource();
+    src.buffer = ab;
+    src.connect(master);
+    src.start(playhead);
+    playhead += ab.duration;
+  }
+
+  // ---------------------------------------------------------------- status
+
+  function setStatus(text) { statusEl.textContent = text; }
+
+  function showStatus(seconds, pin) {
+    statusEl.classList.remove('hidden');
+    statusPinned = !!pin;
+    statusHideAt = seconds ? performance.now() + seconds * 1000 : 0;
+  }
+
+  setInterval(function () {
+    kbps = (bytes - lastBytes) * 8 / 1000; lastBytes = bytes;
+    if (!ctx) return;
+    var queued = Math.max(0, playhead - ctx.currentTime);
+    var lines = [];
+    if (!connected) lines.push('Not connected — looking for the PC at ' + location.host + '…');
+    else if (performance.now() - lastChunkAt > 1500) lines.push('Connected — waiting for music (play something on the PC)');
+    else lines.push('Playing');
+    lines.push('buffer ' + Math.round(queued * 1000) + ' ms (target ' + Math.round(targetBuffer * 1000) + ')   ' +
+               Math.round(kbps) + ' kbps   resyncs ' + resyncs + '   skipped ' + dropped);
+    if (hello) lines.push(hello.sampleRate + ' Hz from the PC, ' + ctx.sampleRate + ' Hz on this device');
+    setStatus(lines.join('\n'));
+    if (!statusPinned && statusHideAt && performance.now() > statusHideAt && connected) statusEl.classList.add('hidden');
+  }, 500);
+
+  // ---------------------------------------------------------------- input
+
+  document.addEventListener('keydown', function (e) {
+    if (!ctx) { start(); e.preventDefault(); return; }
+    if (e.keyCode === 38) { targetBuffer = Math.min(2, targetBuffer + 0.05); showStatus(3); }        // Up
+    else if (e.keyCode === 40) { targetBuffer = Math.max(0.1, targetBuffer - 0.05); showStatus(3); } // Down
+    else if (e.keyCode === 13) { /* OK: nothing yet */ }
+    else if (statusEl.classList.contains('hidden')) showStatus(0, true);
+    else statusEl.classList.add('hidden');
+  });
+  startEl.addEventListener('click', start);
+
+  // ---------------------------------------------------------------- drawing: spectrum bars with falling peak caps
+
+  var BARS = 64, levels = new Float32Array(BARS), peaks = new Float32Array(BARS), peakHold = new Float32Array(BARS);
+  var W = 0, H = 0, lastT = 0;
+  var colors = ['#00e5ff', '#4d7cff', '#b14dff', '#ff3dcb']; // the app's Neon palette
+
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.width = Math.round(window.innerWidth * dpr);
+    H = canvas.height = Math.round(window.innerHeight * dpr);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function bandValue(b) {
+    // Log-spaced bands from 30 Hz to 16 kHz; the loudest bin in each.
+    var nyq = ctx.sampleRate / 2, bins = freq.length;
+    var f0 = 30 * Math.pow(16000 / 30, b / BARS), f1 = 30 * Math.pow(16000 / 30, (b + 1) / BARS);
+    var i0 = Math.max(1, Math.floor(f0 / nyq * bins)), i1 = Math.max(i0 + 1, Math.ceil(f1 / nyq * bins));
+    var m = 0;
+    for (var i = i0; i < i1 && i < bins; i++) if (freq[i] > m) m = freq[i];
+    return m / 255;
+  }
+
+  function frame(t) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(0.1, (t - lastT) / 1000 || 0.016); lastT = t;
+    g.fillStyle = '#05050a';
+    g.fillRect(0, 0, W, H);
+    if (!analyser) return;
+    analyser.getByteFrequencyData(freq);
+
+    var gap = W * 0.004, bw = (W * 0.9 - gap * (BARS - 1)) / BARS, x0 = W * 0.05, base = H * 0.82, maxH = H * 0.62;
+    var grad = g.createLinearGradient(0, base - maxH, 0, base);
+    grad.addColorStop(0, colors[3]); grad.addColorStop(0.35, colors[2]); grad.addColorStop(0.7, colors[1]); grad.addColorStop(1, colors[0]);
+
+    for (var b = 0; b < BARS; b++) {
+      var v = bandValue(b);
+      v = Math.max(0, (v - 0.25) / 0.75);                       // drop the noise floor
+      levels[b] += (v - levels[b]) * (v > levels[b] ? 0.6 : Math.min(1, dt * 6));
+      if (levels[b] >= peaks[b]) { peaks[b] = levels[b]; peakHold[b] = 0.4; }
+      else if ((peakHold[b] -= dt) <= 0) peaks[b] = Math.max(0, peaks[b] - dt * 0.6);
+
+      var x = x0 + b * (bw + gap), h = levels[b] * maxH;
+      g.fillStyle = grad;
+      g.fillRect(x, base - h, bw, h);
+      // A faint reflection below the floor line.
+      g.globalAlpha = 0.18;
+      g.fillRect(x, base + 4, bw, h * 0.35);
+      g.globalAlpha = 1;
+      // Peak cap.
+      g.fillStyle = '#ffffff';
+      g.fillRect(x, base - peaks[b] * maxH - 6, bw, 3);
+    }
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
