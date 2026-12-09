@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.IO;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using MusicVisualizer.Audio;
@@ -10,16 +13,22 @@ namespace MusicVisualizer.TvBridge;
 
 /// <summary>
 /// Draws one of the app's visualizers on the PC, exactly as the app does (its own code, audio analysis, palette
-/// and glow), and streams it to the TV as H.264 video: frames go into FFmpeg (the NVIDIA encoder when there is
-/// one), which writes fragmented MP4; the fragments go to each TV, whose browser plays them with Media Source
-/// Extensions. The music isn't in the video: it reaches the page on its own path (<see cref="LoopbackStreamer"/>)
-/// and the page delays it to match the picture, using <see cref="StartMs"/> and the audio chunks' timestamps.
+/// and glow), and streams it to the TV as a normal video with the music in it: each frame goes into FFmpeg with
+/// exactly one frame's worth of the captured sound (through a named pipe), FFmpeg encodes H.264 (the NVIDIA
+/// encoder when there is one) and AAC into fragmented MP4, and the fragments go to each TV, whose browser plays
+/// them with Media Source Extensions. Sound and picture share one timeline, so the TV's own player keeps them
+/// in sync — TV browsers are good at that, and poor at syncing a separate Web Audio stream to a video.
 /// </summary>
 public sealed class VideoStreamer : IDisposable
 {
     public const int Width = 1920, Height = 1080, Fps = 30;
 
     private readonly ClientHub _hub;
+    private readonly LoopbackStreamer _audio;
+    private readonly BlockingCollection<short[]> _soundQueue = new();
+    private AudioRing? _ring;
+    private NamedPipeServerStream? _soundPipe;
+    private int _sampleRate = 48000;
     private readonly IVisualizer _visualizer;
     private readonly Palette _palette;
     private readonly TaskCompletionSource<byte[]> _init = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -28,9 +37,10 @@ public sealed class VideoStreamer : IDisposable
     private Thread? _renderThread;
     private volatile bool _stopping;
 
-    public VideoStreamer(ClientHub hub, IVisualizer visualizer, Palette palette)
+    public VideoStreamer(ClientHub hub, LoopbackStreamer audio, IVisualizer visualizer, Palette palette)
     {
         _hub = hub;
+        _audio = audio;
         _visualizer = visualizer;
         _palette = palette;
     }
@@ -50,7 +60,7 @@ public sealed class VideoStreamer : IDisposable
     {
         type = "video",
         version = 1,
-        mime = $"video/mp4; codecs=\"{Codec}\"",
+        mime = $"video/mp4; codecs=\"{Codec}, mp4a.40.2\"",
         startMs = StartMs,
         fps = Fps,
         visualizer = _visualizer.Name,
@@ -71,7 +81,17 @@ public sealed class VideoStreamer : IDisposable
             }
             bool nvenc = HasEncoder(exe, "h264_nvenc");
             EncoderName = nvenc ? "NVIDIA (h264_nvenc)" : "CPU (libx264)";
-            _ffmpeg = Process.Start(new ProcessStartInfo(exe, FfmpegArgs(nvenc))
+
+            // The soundtrack: captured audio goes into a small buffer, and one frame's worth per video frame
+            // goes to FFmpeg through a named pipe (its standard input carries the frames).
+            _sampleRate = _audio.SampleRate;
+            _ring = new AudioRing(_sampleRate);
+            _audio.Tap = _ring;
+            string pipeName = $"mvtv_sound_{Environment.ProcessId}";
+            _soundPipe = new NamedPipeServerStream(pipeName, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.None, 0, 1 << 20);
+            new Thread(WriteSound) { IsBackground = true, Name = "Soundtrack writer" }.Start();
+
+            _ffmpeg = Process.Start(new ProcessStartInfo(exe, FfmpegArgs(nvenc, _sampleRate, pipeName))
             {
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
@@ -88,9 +108,12 @@ public sealed class VideoStreamer : IDisposable
         }
     }
 
-    private static string FfmpegArgs(bool nvenc)
+    private static string FfmpegArgs(bool nvenc, int sampleRate, string pipeName)
     {
-        string input = $"-hide_banner -loglevel error -f rawvideo -pix_fmt bgra -s {Width}x{Height} -framerate {Fps} -i pipe:0 -an ";
+        string input = $"-hide_banner -loglevel error " +
+                       $"-f rawvideo -pix_fmt bgra -s {Width}x{Height} -framerate {Fps} -i pipe:0 " +
+                       $@"-f s16le -ar {sampleRate} -ac 2 -i \\.\pipe\{pipeName} " +
+                       "-map 0:v -map 1:a -c:a aac -b:a 192k -ar 48000 ";
         string encode = nvenc
             ? "-c:v h264_nvenc -preset p4 -tune ll -rc cbr -b:v 10M -maxrate 10M -bufsize 5M -bf 0 -profile:v high "
             : "-c:v libx264 -preset veryfast -tune zerolatency -b:v 8M -maxrate 8M -bufsize 4M -profile:v high ";
@@ -119,6 +142,7 @@ public sealed class VideoStreamer : IDisposable
         const float dt = 1f / Fps;
         double periodMs = 1000.0 / Fps;
 
+        int soundPerFrame = _sampleRate / Fps; // 1600 at 48 kHz, 1470 at 44.1 kHz
         StartMs = BridgeClock.Ms;
         long frame = 0;
         try
@@ -158,12 +182,29 @@ public sealed class VideoStreamer : IDisposable
                 }
                 // When running late, the previous picture is sent again so the video keeps pace with the clock.
 
+                // Exactly one frame's worth of sound per frame, so sound and picture share one timeline.
+                var sound = new short[soundPerFrame * 2];
+                _ring!.Read(sound);
+                _soundQueue.Add(sound);
+
                 using (var pixmap = output.PeekPixels())
                     stdin.Write(pixmap.GetPixelSpan());
                 frame++;
             }
         }
         catch (IOException) { /* ffmpeg exited */ }
+    }
+
+    /// <summary>Waits for FFmpeg to open the soundtrack pipe, then writes the sound queued frame by frame.</summary>
+    private void WriteSound()
+    {
+        try
+        {
+            _soundPipe!.WaitForConnection();
+            foreach (var block in _soundQueue.GetConsumingEnumerable())
+                _soundPipe.Write(MemoryMarshal.AsBytes(block.AsSpan()));
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
     }
 
     // ---------------------------------------------------------------- the encoder's output
@@ -285,6 +326,8 @@ public sealed class VideoStreamer : IDisposable
     public void Dispose()
     {
         _stopping = true;
+        _soundQueue.CompleteAdding();
+        try { _soundPipe?.Dispose(); } catch { }
         try { _ffmpeg?.StandardInput.Close(); } catch { }
         try { if (_ffmpeg is { HasExited: false }) _ffmpeg.Kill(); } catch { }
         _ffmpeg?.Dispose();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Music Visualizer — TV (video)</title>
+<title>Music Visualizer — TV</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: Segoe UI, Roboto, Arial, sans-serif; color: #fff; }
   video { position: fixed; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
@@ -24,12 +24,12 @@
 </style>
 </head>
 <body>
-<video id="v" muted playsinline></video>
+<video id="v" playsinline></video>
 <div id="start">
   <h1>Music Visualizer</h1>
   <p>Press <b>OK</b> on the remote (or tap) to start</p>
   <p style="font-size:22px;opacity:.6">OK or Play: pause / play &nbsp;·&nbsp; Left / Right: previous / next song<br>
-     Up / Down: nudge the sound earlier / later &nbsp;·&nbsp; any other key: show or hide status &nbsp;·&nbsp; on a phone, tap for buttons</p>
+     any other key: show or hide status &nbsp;·&nbsp; on a phone, tap for buttons</p>
 </div>
 <div id="status">Connecting…</div>
 <div id="toast" class="faded"></div>
@@ -41,9 +41,9 @@
 </div>
 
 <script>
-// Video mode, proof of concept. The PC draws the visualizer and streams it as H.264 (fragmented MP4 over a
-// WebSocket, played with Media Source Extensions). The music comes separately, as PCM over a second WebSocket,
-// and is scheduled with Web Audio to play exactly when the video shows the moment it was captured.
+// The PC draws the visualizer and streams it as an ordinary video with the music in it (H.264 + AAC,
+// fragmented MP4 over a WebSocket, played with Media Source Extensions). The TV's own video player keeps
+// sound and picture together. A second, small WebSocket carries the remote-control commands and song info.
 // Plain ES2017: older TV browsers.
 (function () {
   'use strict';
@@ -54,32 +54,27 @@
   var toastEl = document.getElementById('toast');
   var controlsEl = document.getElementById('controls');
 
-  var ctx = null, master = null;
-  var aws = null, vws = null, audioConnected = false, videoConnected = false;
+  var started = false, cws = null, vws = null, controlConnected = false, videoConnected = false;
   var vhello = null, ms = null, sb = null, queue = [];
-  var playhead = 0, trim = 0;           // trim: manual sound offset (seconds), Up/Down
-  var lagAvg = null;                    // smoothed: how far the picture runs behind the newest sound (s)
-  var resyncs = 0, late = 0, vbytes = 0, lastVbytes = 0, vkbps = 0, seeks = 0;
-  var lastAudioAt = 0, statusHideAt = 0, statusPinned = false, toastTimer = 0, controlsTimer = 0;
+  var vbytes = 0, lastVbytes = 0, vkbps = 0, seeks = 0, stalls = 0;
+  var statusHideAt = 0, statusPinned = false, toastTimer = 0, controlsTimer = 0;
 
   // ---------------------------------------------------------------- start (a key press is needed before sound)
 
   function start() {
-    if (ctx) return;
-    var AC = window.AudioContext || window.webkitAudioContext;
-    ctx = new AC();
-    master = ctx.createGain();
-    master.connect(ctx.destination);
-    if (ctx.resume) ctx.resume();
+    if (started) return;
+    started = true;
     startEl.classList.add('hidden');
+    video.muted = false;
+    var p = video.play(); if (p && p.catch) p.catch(function () { });   // unlock sound during the key press
     var el = document.documentElement, fs = el.requestFullscreen || el.webkitRequestFullscreen;
     if (fs) { try { fs.call(el); } catch (e) { } }
     showStatus(8);
     connectVideo();
-    connectAudio();
+    connectControl();
   }
 
-  // ---------------------------------------------------------------- video
+  // ---------------------------------------------------------------- video (with the music in it)
 
   function connectVideo() {
     vws = new WebSocket('ws://' + location.host + '/video');
@@ -117,7 +112,6 @@
 
   function teardown() {
     queue = [];
-    lagAvg = null;
     sb = null;
     if (ms) { try { video.removeAttribute('src'); video.load(); } catch (e) { } }
     ms = null;
@@ -135,83 +129,39 @@
     if (force || now - start > 30) { try { sb.remove(0, Math.max(start + 0.1, now - 10)); } catch (e) { } }
   }
 
-  // Keep playback near the newest video, so the delay stays short.
+  video.addEventListener('waiting', function () { stalls++; });
+
+  // Keep playback near the newest video, so the delay stays short; start playing once there's something to play.
   setInterval(function () {
     if (!video.buffered.length) return;
     var end = video.buffered.end(video.buffered.length - 1);
     if (video.paused || video.currentTime < video.buffered.start(0)) {
-      video.currentTime = Math.max(video.buffered.start(0), end - 0.25);
+      if (end - video.buffered.start(0) < 0.4) return;               // wait for a little buffer first
+      video.currentTime = Math.max(video.buffered.start(0), end - 0.4);
       var p = video.play(); if (p && p.catch) p.catch(function () { });
-    } else if (end - video.currentTime > 1.0) {
-      video.currentTime = end - 0.25; seeks++; lagAvg = null;
+    } else if (end - video.currentTime > 2.0) {
+      video.currentTime = end - 0.4; seeks++;                         // fell well behind: catch up
     }
     trimBuffer(false);
-  }, 250);
+  }, 500);
 
-  /** Bridge-clock time (ms) of what the video is showing now, or -1 while it isn't playing. */
-  function shownMs() {
-    if (!vhello || video.paused || video.readyState < 2) return -1;
-    return vhello.startMs + video.currentTime * 1000;
-  }
+  // ---------------------------------------------------------------- remote control and song info
 
-  // ---------------------------------------------------------------- audio, lined up with the picture
-
-  function connectAudio() {
-    aws = new WebSocket('ws://' + location.host + '/ws');
-    aws.binaryType = 'arraybuffer';
-    aws.onopen = function () { audioConnected = true; };
-    aws.onmessage = function (e) {
-      if (typeof e.data === 'string') { var m = JSON.parse(e.data); if (m.type === 'nowPlaying') toast(m.title, m.artist, 5); return; }
-      onAudio(e.data);
+  function connectControl() {
+    cws = new WebSocket('ws://' + location.host + '/ws?audio=0');
+    cws.onopen = function () { controlConnected = true; };
+    cws.onmessage = function (e) {
+      if (typeof e.data !== 'string') return;
+      var m = JSON.parse(e.data);
+      if (m.type === 'nowPlaying') toast(m.title, m.artist, 5);
     };
-    aws.onclose = function () { audioConnected = false; setTimeout(connectAudio, 2000); };
-    aws.onerror = function () { };
+    cws.onclose = function () { controlConnected = false; setTimeout(connectControl, 2000); };
+    cws.onerror = function () { };
   }
-
-  function onAudio(buf) {
-    var dv = new DataView(buf);
-    if (dv.getUint8(0) !== 1) return;
-    var channels = dv.getUint8(1), rate = dv.getUint32(4, true), endMs = dv.getFloat64(8, true);
-    var pcm = new Int16Array(buf, 16);
-    var frames = pcm.length / channels | 0;
-    if (frames === 0) return;
-    lastAudioAt = performance.now();
-
-    var shown = shownMs();
-    if (shown < 0) return;                       // no picture yet: wait for it
-    var dur = frames / rate;
-
-    // How far the picture runs behind the newest sound. Some TV browsers update the video's position in
-    // coarse steps, so this is averaged over a couple of seconds rather than trusted chunk by chunk;
-    // otherwise the sound keeps being restarted and comes out choppy.
-    var lag = (endMs - shown) / 1000;
-    if (lag < -1 || lag > 5) return;             // nonsense (a seek in progress): ignore
-    lagAvg = lagAvg === null ? lag : lagAvg + (lag - lagAvg) * 0.02;
-
-    // Play this chunk when the video reaches the moment it was captured.
-    var want = ctx.currentTime + lagAvg - dur + trim;
-    if (want < ctx.currentTime + 0.01) { late++; return; }   // the picture is already past it
-    // Keep playing back to back; only jump when clearly off (ran dry, or drifted more than 150 ms).
-    if (playhead < ctx.currentTime + 0.01 || Math.abs(playhead - want) > 0.15) { playhead = want; resyncs++; }
-
-    var ab = ctx.createBuffer(2, frames, rate);
-    var l = ab.getChannelData(0), r = ab.getChannelData(1);
-    for (var i = 0, j = 0; i < frames; i++, j += channels) {
-      l[i] = pcm[j] / 32768;
-      r[i] = (channels > 1 ? pcm[j + 1] : pcm[j]) / 32768;
-    }
-    var src = ctx.createBufferSource();
-    src.buffer = ab;
-    src.connect(master);
-    src.start(Math.max(playhead, ctx.currentTime));
-    playhead += dur;
-  }
-
-  // ---------------------------------------------------------------- remote control (through the bridge to the PC's player)
 
   function send(action) {
-    if (!aws || aws.readyState !== 1) { toast('Not connected to the PC', '', 2); return; }
-    aws.send(JSON.stringify({ type: 'control', action: action }));
+    if (!cws || cws.readyState !== 1) { toast('Not connected to the PC', '', 2); return; }
+    cws.send(JSON.stringify({ type: 'control', action: action }));
     toast(action === 'playpause' ? 'Play / pause' : action === 'next' ? 'Next song' : 'Previous song', '', 1.2);
   }
 
@@ -230,6 +180,8 @@
     controlsTimer = setTimeout(function () { controlsEl.classList.add('faded'); }, 4000);
   }
 
+  // ---------------------------------------------------------------- status
+
   function showStatus(seconds, pin) {
     statusEl.classList.remove('hidden');
     statusPinned = !!pin;
@@ -243,39 +195,39 @@
 
   setInterval(function () {
     vkbps = (vbytes - lastVbytes) * 8 / 1000; lastVbytes = vbytes;
-    if (!ctx) return;
+    if (!started) return;
     var lines = [];
-    if (!videoConnected) lines.push('Video: not connected — looking for the PC at ' + location.host + '…');
-    else if (shownMs() < 0) lines.push('Video: starting…');
-    else lines.push('Video: ' + (vhello ? vhello.visualizer : '') + ' — ' + Math.round(vkbps) + ' kbps, ' +
-                    Math.round((video.buffered.length ? video.buffered.end(video.buffered.length - 1) - video.currentTime : 0) * 1000) + ' ms buffered');
-    if (!audioConnected) lines.push('Sound: not connected');
-    else if (performance.now() - lastAudioAt > 1500) lines.push('Sound: waiting for music (play something on the PC)');
-    else lines.push('Sound: playing, picture delay ' + Math.round((lagAvg || 0) * 1000) + ' ms   resyncs ' + resyncs + '   late ' + late + '   catch-ups ' + seeks +
-                    (trim ? '   nudge ' + Math.round(trim * 1000) + ' ms' : ''));
+    if (!videoConnected) lines.push('Not connected — looking for the PC at ' + location.host + '…');
+    else if (video.paused || video.readyState < 2) lines.push('Starting the video…');
+    else {
+      var behind = video.buffered.length ? video.buffered.end(video.buffered.length - 1) - video.currentTime : 0;
+      lines.push((vhello ? vhello.visualizer : 'Video') + ' — ' + Math.round(vkbps) + ' kbps, ' + Math.round(behind * 1000) + ' ms buffered');
+      lines.push('stalls ' + stalls + '   catch-ups ' + seeks + (video.muted ? '   (muted: press OK)' : ''));
+    }
+    if (!controlConnected) lines.push('Remote control: not connected');
     statusEl.textContent = lines.join('\n');
     if (!statusPinned && statusHideAt && performance.now() > statusHideAt && videoConnected) statusEl.classList.add('hidden');
   }, 500);
 
   // ---------------------------------------------------------------- input
 
+  // Key codes: browsers, Samsung TVs (Tizen) and Fire TV / Android remotes each use their own for media keys.
   var PLAY_PAUSE = [13, 32, 179, 10252, 415, 19];
   var NEXT = [39, 176, 10233, 417, 228];
   var PREV = [37, 177, 10232, 412, 227];
 
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode;
-    if (!ctx) { start(); e.preventDefault(); return; }
-    if (k === 38) { trim -= 0.02; playhead = 0; showStatus(3); }        // Up: sound earlier
-    else if (k === 40) { trim += 0.02; playhead = 0; showStatus(3); }   // Down: sound later
-    else if (PLAY_PAUSE.indexOf(k) >= 0) send('playpause');
+    if (!started) { start(); e.preventDefault(); return; }
+    if (video.muted) { video.muted = false; }
+    if (PLAY_PAUSE.indexOf(k) >= 0) send('playpause');
     else if (NEXT.indexOf(k) >= 0) send('next');
     else if (PREV.indexOf(k) >= 0) send('prev');
     else { toggleStatus(); return; }
     e.preventDefault();
   });
   startEl.addEventListener('click', function (e) { e.stopPropagation(); start(); });
-  document.addEventListener('click', function () { if (ctx) showControls(); });
+  document.addEventListener('click', function () { if (started) { video.muted = false; showControls(); } });
   controlsEl.addEventListener('click', function (e) {
     e.stopPropagation();
     var a = e.target && e.target.getAttribute && e.target.getAttribute('data-action');

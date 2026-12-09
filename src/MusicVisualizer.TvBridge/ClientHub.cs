@@ -14,7 +14,7 @@ namespace MusicVisualizer.TvBridge;
 /// </summary>
 public sealed class ClientHub
 {
-    private readonly ConcurrentDictionary<int, Channel<Outgoing>> _clients = new();
+    private readonly ConcurrentDictionary<int, Client> _clients = new();
     private readonly int _capacity;
     private readonly bool _dropOldest;
     private readonly string _what;
@@ -35,6 +35,9 @@ public sealed class ClientHub
 
     private readonly record struct Outgoing(byte[] Data, bool Text);
 
+    /// <param name="WantsBinary">False for a page that only needs control and song info (no audio chunks).</param>
+    private sealed record Client(Channel<Outgoing> Queue, bool WantsBinary);
+
     public int Count => _clients.Count;
 
     /// <summary>A command from a TV, e.g. "playpause", "next", "prev".</summary>
@@ -43,22 +46,29 @@ public sealed class ClientHub
     /// <summary>Queues an audio chunk for every client; returns how many there are.</summary>
     public int Broadcast(byte[] message)
     {
-        foreach (var queue in _clients.Values)
-            if (!queue.Writer.TryWrite(new Outgoing(message, false)) && !_dropOldest)
-                queue.Writer.TryComplete(); // too far behind: disconnect it
-        return _clients.Count;
+        int n = 0;
+        foreach (var c in _clients.Values)
+        {
+            if (!c.WantsBinary) continue;
+            n++;
+            if (!c.Queue.Writer.TryWrite(new Outgoing(message, false)) && !_dropOldest)
+                c.Queue.Writer.TryComplete(); // too far behind: disconnect it
+        }
+        return n;
     }
 
     /// <summary>Queues a JSON text message for every client.</summary>
     public void BroadcastText(string json)
     {
         var bytes = Encoding.UTF8.GetBytes(json);
-        foreach (var queue in _clients.Values) queue.Writer.TryWrite(new Outgoing(bytes, true));
+        foreach (var c in _clients.Values) c.Queue.Writer.TryWrite(new Outgoing(bytes, true));
     }
 
     /// <param name="greeting">Text messages sent first: the hello, and (audio) what's playing now.</param>
     /// <param name="greetingBinary">A binary message sent after the greeting (video: the stream's init segment).</param>
-    public async Task ServeAsync(WebSocket ws, IEnumerable<string> greeting, IPAddress? from, CancellationToken token, byte[]? greetingBinary = null)
+    /// <param name="wantsBinary">False: send this client text messages only (the video page's control link).</param>
+    public async Task ServeAsync(WebSocket ws, IEnumerable<string> greeting, IPAddress? from, CancellationToken token,
+                                 byte[]? greetingBinary = null, bool wantsBinary = true)
     {
         int id = Interlocked.Increment(ref _nextId);
         var queue = Channel.CreateBounded<Outgoing>(new BoundedChannelOptions(_capacity)
@@ -73,7 +83,7 @@ public sealed class ClientHub
                 await ws.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, token);
             if (greetingBinary != null)
                 await ws.SendAsync(greetingBinary, WebSocketMessageType.Binary, true, token);
-            _clients[id] = queue;
+            _clients[id] = new Client(queue, wantsBinary);
 
             // Read commands from the TV, and notice when it closes.
             var receive = Task.Run(async () =>

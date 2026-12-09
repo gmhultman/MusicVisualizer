@@ -28,7 +28,7 @@ hub.CommandReceived += action => _ = media.RunAsync(action);
 
 // Video mode: the bridge draws one of the app's visualizers and streams it (proof of concept: Rain, Sunset).
 var videoHub = new ClientHub(capacity: 150, dropOldest: false, what: "Video viewer");
-using var video = new VideoStreamer(videoHub, new RainVisualizer(), Palette.All.First(p => p.Name == "Sunset"));
+using var video = new VideoStreamer(videoHub, audio, new RainVisualizer(), Palette.All.First(p => p.Name == "Sunset"));
 
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
@@ -44,7 +44,9 @@ app.Map("/ws", async ctx =>
     using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
     var greeting = new List<string> { audio.HelloJson };
     if (media.NowPlayingJson is { } np) greeting.Add(np);
-    await hub.ServeAsync(ws, greeting, ctx.Connection.RemoteIpAddress, ctx.RequestAborted);
+    // ?audio=0: the video page, which gets its sound inside the video and only needs control and song info.
+    bool wantsAudio = ctx.Request.Query["audio"] != "0";
+    await hub.ServeAsync(ws, greeting, ctx.Connection.RemoteIpAddress, ctx.RequestAborted, wantsBinary: wantsAudio);
 });
 app.Map("/video", async ctx =>
 {

@@ -31,6 +31,13 @@ public sealed class LoopbackStreamer : IDisposable
     public LoopbackStreamer(ClientHub hub) => _hub = hub;
 
     public string DeviceName { get; private set; } = "";
+
+    /// <summary>The capture's sample rate (usually 48000).</summary>
+    public int SampleRate => _sampleRate;
+
+    /// <summary>Also receives every captured sample (16-bit stereo), for the video's soundtrack.</summary>
+    public AudioRing? Tap { get; set; }
+    private short[] _tapBuffer = [];
     public string FormatText { get; private set; } = "";
 
     /// <summary>Sent to each TV when it connects.</summary>
@@ -87,6 +94,8 @@ public sealed class LoopbackStreamer : IDisposable
         int frames = e.BytesRecorded / frameBytes;
         bool isFloat = f.Encoding == WaveFormatEncoding.IeeeFloat || (f.Encoding == WaveFormatEncoding.Extensible && f.BitsPerSample == 32);
         var span = e.Buffer.AsSpan(0, e.BytesRecorded);
+        var tap = Tap;
+        if (tap != null && _tapBuffer.Length < frames * 2) _tapBuffer = new short[frames * 2];
 
         for (int i = 0; i < frames; i++)
         {
@@ -94,10 +103,13 @@ public sealed class LoopbackStreamer : IDisposable
             float l = Sample(span, o, bytesPerSample, isFloat);
             float r = f.Channels > 1 ? Sample(span, o + bytesPerSample, bytesPerSample, isFloat) : l;
             _peak = MathF.Max(_peak, MathF.Max(MathF.Abs(l), MathF.Abs(r)));
-            _pending[_pendingFrames * 2] = ToShort(l);
-            _pending[_pendingFrames * 2 + 1] = ToShort(r);
+            short sl = ToShort(l), sr = ToShort(r);
+            if (tap != null) { _tapBuffer[i * 2] = sl; _tapBuffer[i * 2 + 1] = sr; }
+            _pending[_pendingFrames * 2] = sl;
+            _pending[_pendingFrames * 2 + 1] = sr;
             if (++_pendingFrames == _chunkFrames) Flush();
         }
+        tap?.Write(_tapBuffer.AsSpan(0, frames * 2));
     }
 
     private static float Sample(ReadOnlySpan<byte> s, int o, int bytes, bool isFloat) => bytes switch
