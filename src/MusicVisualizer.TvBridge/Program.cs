@@ -48,6 +48,7 @@ foreach (var ip in LanAddresses()) Console.WriteLine($"    http://{ip}:{Port}");
 Console.WriteLine();
 Console.WriteLine("If Windows asks about the firewall, allow it on private networks. Ctrl+C to stop.");
 Console.WriteLine();
+FirewallCheck.Report(Port);
 
 // A status line every second: who's connected and whether sound is coming through.
 using var cts = new CancellationTokenSource();
