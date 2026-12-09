@@ -13,6 +13,14 @@
   #start p { font-size: 30px; opacity: .8; margin: 6px; }
   #status { position: fixed; left: 32px; bottom: 26px; font-size: 24px; line-height: 1.5; opacity: .85;
             background: rgba(0,0,0,.55); padding: 10px 16px; border-radius: 10px; white-space: pre; }
+  #toast { position: fixed; top: 34px; left: 50%; transform: translateX(-50%); font-size: 30px; text-align: center;
+           background: rgba(0,0,0,.6); padding: 12px 26px; border-radius: 14px; max-width: 80%; transition: opacity .5s; }
+  #toast small { display: block; font-size: 22px; opacity: .75; margin-top: 4px; }
+  #controls { position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%); display: flex; gap: 22px; transition: opacity .4s; }
+  #controls button { width: 96px; height: 96px; border-radius: 50%; border: 0; font-size: 40px; color: #fff;
+                     background: rgba(255,255,255,.14); cursor: pointer; }
+  #controls button:active { background: rgba(255,255,255,.3); }
+  .faded { opacity: 0; pointer-events: none; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -21,9 +29,17 @@
 <div id="start">
   <h1>Music Visualizer</h1>
   <p>Press <b>OK</b> on the remote (or click) to start</p>
-  <p style="font-size:22px;opacity:.6">Up / Down: more or less buffering &nbsp;·&nbsp; any other key: show or hide status</p>
+  <p style="font-size:22px;opacity:.6">OK or Play: pause / play &nbsp;·&nbsp; Left / Right: previous / next song<br>
+     Up / Down: more or less buffering &nbsp;·&nbsp; any other key: show or hide status &nbsp;·&nbsp; on a phone, tap for buttons</p>
 </div>
 <div id="status">Connecting…</div>
+<div id="toast" class="faded"></div>
+<div id="controls" class="faded">
+  <button data-action="prev" aria-label="Previous">&#9198;</button>
+  <button data-action="playpause" aria-label="Play or pause">&#9199;</button>
+  <button data-action="next" aria-label="Next">&#9197;</button>
+  <button data-action="status" aria-label="Status" style="font-size:30px">i</button>
+</div>
 
 <script>
 // Proof of concept. Plain ES2017 on purpose: the 2020 Samsung TV browser is about Chrome 69.
@@ -34,6 +50,9 @@
   var g = canvas.getContext('2d');
   var startEl = document.getElementById('start');
   var statusEl = document.getElementById('status');
+  var toastEl = document.getElementById('toast');
+  var controlsEl = document.getElementById('controls');
+  var toastTimer = 0, controlsTimer = 0;
 
   var ctx = null, analyser = null, master = null, freq = null;
   var ws = null, connected = false, hello = null;
@@ -72,7 +91,7 @@
     ws.binaryType = 'arraybuffer';
     ws.onopen = function () { connected = true; showStatus(6); };
     ws.onmessage = function (e) {
-      if (typeof e.data === 'string') { hello = JSON.parse(e.data); return; }
+      if (typeof e.data === 'string') { onText(JSON.parse(e.data)); return; }
       onAudio(e.data);
     };
     ws.onclose = function () {
@@ -81,6 +100,39 @@
       setTimeout(connect, 2000); // the bridge was restarted or Wi-Fi blipped: keep trying
     };
     ws.onerror = function () { };
+  }
+
+  function onText(msg) {
+    if (msg.type === 'hello') hello = msg;
+    else if (msg.type === 'nowPlaying') toast(msg.title, msg.artist, 5);
+  }
+
+  // ---------------------------------------------------------------- remote control: sent to the bridge, which controls the PC's player
+
+  function send(action) {
+    if (!ws || ws.readyState !== 1) { toast('Not connected to the PC', '', 2); return; }
+    ws.send(JSON.stringify({ type: 'control', action: action }));
+    toast(action === 'playpause' ? 'Play / pause' : action === 'next' ? 'Next song' : 'Previous song', '', 1.2);
+  }
+
+  function toast(title, sub, seconds) {
+    toastEl.innerHTML = '';
+    toastEl.appendChild(document.createTextNode(title));
+    if (sub) { var sm = document.createElement('small'); sm.textContent = sub; toastEl.appendChild(sm); }
+    toastEl.classList.remove('faded');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.add('faded'); }, seconds * 1000);
+  }
+
+  function showControls() {
+    controlsEl.classList.remove('faded');
+    clearTimeout(controlsTimer);
+    controlsTimer = setTimeout(function () { controlsEl.classList.add('faded'); }, 4000);
+  }
+
+  function toggleStatus() {
+    if (statusEl.classList.contains('hidden')) showStatus(0, true);
+    else statusEl.classList.add('hidden');
   }
 
   function onAudio(buf) {
@@ -144,15 +196,31 @@
 
   // ---------------------------------------------------------------- input
 
+  // Key codes: browsers, Samsung TVs (Tizen) and Fire TV / Android remotes each use their own for media keys.
+  var PLAY_PAUSE = [13, 32, 179, 10252, 415, 19];
+  var NEXT = [39, 176, 10233, 417, 228];
+  var PREV = [37, 177, 10232, 412, 227];
+
   document.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
     if (!ctx) { start(); e.preventDefault(); return; }
-    if (e.keyCode === 38) { targetBuffer = Math.min(2, targetBuffer + 0.05); showStatus(3); }        // Up
-    else if (e.keyCode === 40) { targetBuffer = Math.max(0.1, targetBuffer - 0.05); showStatus(3); } // Down
-    else if (e.keyCode === 13) { /* OK: nothing yet */ }
-    else if (statusEl.classList.contains('hidden')) showStatus(0, true);
-    else statusEl.classList.add('hidden');
+    if (k === 38) { targetBuffer = Math.min(2, targetBuffer + 0.05); showStatus(3); }        // Up
+    else if (k === 40) { targetBuffer = Math.max(0.1, targetBuffer - 0.05); showStatus(3); } // Down
+    else if (PLAY_PAUSE.indexOf(k) >= 0) send('playpause');
+    else if (NEXT.indexOf(k) >= 0) send('next');
+    else if (PREV.indexOf(k) >= 0) send('prev');
+    else { toggleStatus(); return; }
+    e.preventDefault();
   });
-  startEl.addEventListener('click', start);
+  startEl.addEventListener('click', function (e) { e.stopPropagation(); start(); });
+  // Phones: tap anywhere for the buttons.
+  document.addEventListener('click', function () { if (ctx) showControls(); });
+  controlsEl.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var a = e.target && e.target.getAttribute && e.target.getAttribute('data-action');
+    if (a === 'status') toggleStatus(); else if (a) send(a);
+    showControls();
+  });
 
   // ---------------------------------------------------------------- drawing: spectrum bars with falling peak caps
 

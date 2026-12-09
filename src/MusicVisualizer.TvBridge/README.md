@@ -22,6 +22,10 @@ The bridge's console shows how many TVs are connected, the sound level it hears,
 ## On the TV page
 
 - **OK** starts it (browsers only allow sound after a key press).
+- **OK or Play/Pause** then pauses and resumes the music on the PC; **Left / Right** (or the remote's skip
+  buttons) go to the previous or next song. Works with Samsung and Fire TV remotes. The song and artist
+  show at the top when the song changes.
+- On a phone, **tap** the screen for previous / play-pause / next buttons and a status button.
 - **Up / Down** keeps more or less audio buffered: more is smoother on weak Wi-Fi, less reacts sooner.
 - Any other key shows or hides the status: buffer, bitrate, and how often playback had to restart
   ("resyncs") or skip ahead.
@@ -41,3 +45,7 @@ channel count, two reserved bytes, sample rate (uint32), capture time in ms (flo
 `ClientHub` keeps a small queue per TV and drops the oldest chunks if one falls behind. The page
 (`wwwroot/index.html`) schedules each chunk with Web Audio about 300 ms ahead and draws the bars from a Web
 Audio analyser on what it's playing, so picture and sound match.
+
+Remote-control commands come back over the same WebSocket as JSON (`{"type":"control","action":"playpause"}`,
+`next`, `prev`). `MediaControl` runs them on whatever is playing through Windows' media sessions (the same
+thing the keyboard's media keys use) and sends `{"type":"nowPlaying","title","artist"}` when the song changes.

@@ -20,6 +20,9 @@ builder.Logging.SetMinimumLevel(LogLevel.Warning);
 
 var hub = new ClientHub();
 using var audio = new LoopbackStreamer(hub);
+var media = new MediaControl();
+media.NowPlayingChanged += json => hub.BroadcastText(json);
+hub.CommandReceived += action => _ = media.RunAsync(action);
 
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
@@ -33,11 +36,14 @@ app.Map("/ws", async ctx =>
 {
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
     using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
-    await hub.ServeAsync(ws, audio.HelloJson, ctx.Connection.RemoteIpAddress, ctx.RequestAborted);
+    var greeting = new List<string> { audio.HelloJson };
+    if (media.NowPlayingJson is { } np) greeting.Add(np);
+    await hub.ServeAsync(ws, greeting, ctx.Connection.RemoteIpAddress, ctx.RequestAborted);
 });
 
 await app.StartAsync();
 audio.Start();
+await media.StartAsync();
 
 Console.WriteLine();
 Console.WriteLine("Music Visualizer TV bridge (proof of concept)");
