@@ -58,6 +58,7 @@
   var aws = null, vws = null, audioConnected = false, videoConnected = false;
   var vhello = null, ms = null, sb = null, queue = [];
   var playhead = 0, trim = 0;           // trim: manual sound offset (seconds), Up/Down
+  var lagAvg = null;                    // smoothed: how far the picture runs behind the newest sound (s)
   var resyncs = 0, late = 0, vbytes = 0, lastVbytes = 0, vkbps = 0, seeks = 0;
   var lastAudioAt = 0, statusHideAt = 0, statusPinned = false, toastTimer = 0, controlsTimer = 0;
 
@@ -116,6 +117,7 @@
 
   function teardown() {
     queue = [];
+    lagAvg = null;
     sb = null;
     if (ms) { try { video.removeAttribute('src'); video.load(); } catch (e) { } }
     ms = null;
@@ -141,7 +143,7 @@
       video.currentTime = Math.max(video.buffered.start(0), end - 0.25);
       var p = video.play(); if (p && p.catch) p.catch(function () { });
     } else if (end - video.currentTime > 1.0) {
-      video.currentTime = end - 0.25; seeks++;
+      video.currentTime = end - 0.25; seeks++; lagAvg = null;
     }
     trimBuffer(false);
   }, 250);
@@ -178,12 +180,19 @@
     var shown = shownMs();
     if (shown < 0) return;                       // no picture yet: wait for it
     var dur = frames / rate;
-    var chunkStartMs = endMs - dur * 1000;
+
+    // How far the picture runs behind the newest sound. Some TV browsers update the video's position in
+    // coarse steps, so this is averaged over a couple of seconds rather than trusted chunk by chunk;
+    // otherwise the sound keeps being restarted and comes out choppy.
+    var lag = (endMs - shown) / 1000;
+    if (lag < -1 || lag > 5) return;             // nonsense (a seek in progress): ignore
+    lagAvg = lagAvg === null ? lag : lagAvg + (lag - lagAvg) * 0.02;
+
     // Play this chunk when the video reaches the moment it was captured.
-    var want = ctx.currentTime + (chunkStartMs - shown) / 1000 + trim;
+    var want = ctx.currentTime + lagAvg - dur + trim;
     if (want < ctx.currentTime + 0.01) { late++; return; }   // the picture is already past it
-    if (want > ctx.currentTime + 4) return;                  // nonsense: ignore
-    if (Math.abs(playhead - want) > 0.06) { playhead = want; resyncs++; }
+    // Keep playing back to back; only jump when clearly off (ran dry, or drifted more than 150 ms).
+    if (playhead < ctx.currentTime + 0.01 || Math.abs(playhead - want) > 0.15) { playhead = want; resyncs++; }
 
     var ab = ctx.createBuffer(2, frames, rate);
     var l = ab.getChannelData(0), r = ab.getChannelData(1);
@@ -242,7 +251,7 @@
                     Math.round((video.buffered.length ? video.buffered.end(video.buffered.length - 1) - video.currentTime : 0) * 1000) + ' ms buffered');
     if (!audioConnected) lines.push('Sound: not connected');
     else if (performance.now() - lastAudioAt > 1500) lines.push('Sound: waiting for music (play something on the PC)');
-    else lines.push('Sound: playing, ' + Math.round((playhead - ctx.currentTime) * 1000) + ' ms ahead   resyncs ' + resyncs + '   late ' + late +
+    else lines.push('Sound: playing, picture delay ' + Math.round((lagAvg || 0) * 1000) + ' ms   resyncs ' + resyncs + '   late ' + late + '   catch-ups ' + seeks +
                     (trim ? '   nudge ' + Math.round(trim * 1000) + ' ms' : ''));
     statusEl.textContent = lines.join('\n');
     if (!statusPinned && statusHideAt && performance.now() > statusHideAt && videoConnected) statusEl.classList.add('hidden');
