@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!--
-    Proof of concept: streams whatever the PC plays to a web page on the TV. Two modes: the page draws simple
-    bars itself (index.html), or the bridge draws the app's own visualizers and streams them as video
-    (video.html, using the app's code by project reference, like tools/Preview). See README.md.
+    Proof of concept: streams whatever the PC plays to a web page on the TV. By default the bridge draws the
+    app's own visualizers and streams them as video (index.html; the app's code by project reference, like
+    tools/Preview); bars.html is the earlier test where the page draws simple bars itself. See README.md.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

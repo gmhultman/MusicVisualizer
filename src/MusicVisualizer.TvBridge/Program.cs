@@ -68,8 +68,8 @@ Console.WriteLine();
 Console.WriteLine("On the TV, open the web browser and go to:");
 foreach (var ip in LanAddresses())
 {
-    Console.WriteLine($"    http://{ip}:{Port}              simple bars, drawn by the TV");
-    Console.WriteLine($"    http://{ip}:{Port}/video.html   the app's Rain scene, streamed as video");
+    Console.WriteLine($"    http://{ip}:{Port}");
+    Console.WriteLine($"    (simple bars drawn by the TV instead: http://{ip}:{Port}/bars.html)");
 }
 Console.WriteLine();
 Console.WriteLine("If Windows asks about the firewall, allow it on private networks. Ctrl+C to stop.");

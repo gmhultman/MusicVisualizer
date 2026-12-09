@@ -1,8 +1,8 @@
 # TV bridge (proof of concept)
 
-Plays whatever this PC plays on the TV, with a simple bars visualizer drawn in sync. The PC captures its own
-audio output (the same way the visualizer does) and streams it over home Wi-Fi to a web page, which plays it
-and draws the bars from the sound it's playing. The TV only needs its web browser.
+Plays whatever this PC plays on the TV, with the app's visualizer in sync. The PC captures its own audio output
+(the same way the visualizer does), draws the visualizer, and streams both over home Wi-Fi to a web page in the
+TV's browser (or a Fire TV's Silk browser, or a phone). Nothing to install on the TV.
 
 ## Try it
 
@@ -12,16 +12,18 @@ and draws the bars from the sound it's playing. The TV only needs its web browse
    dotnet run -c Release --project src/MusicVisualizer.TvBridge
    ```
 
-   It prints the address to open, for example `http://192.168.4.78:8765`. The first time, Windows asks
-   about the firewall: allow it on **private networks**.
+   It prints the address to open, for example `http://10.0.0.214:8765`. The PC and TV must be on the same
+   network. The first time, Windows asks about the firewall: allow it on **private networks** (security
+   software such as ESET may block it separately: unblock it there).
 2. Play music on the PC (for example Spotify, picked from your phone with Spotify Connect).
-3. On the TV, open the web browser (Samsung Internet), go to that address and press **OK** on the remote.
+3. On the TV, open the web browser (Samsung Internet, or Silk on a Fire TV), go to that address and press
+   **OK** on the remote.
 
 The bridge's console shows how many TVs are connected, the sound level it hears, and how much it's sending.
 
-## Video mode: the app's own visualizers
+## The app's own visualizers, streamed as video
 
-Open `http://<pc-ip>:8765/video.html` instead. The bridge draws the visualizer on the PC with the app's own
+This is what the plain address shows. The bridge draws the visualizer on the PC with the app's own
 code (for now always **Rain**, Sunset palette), encodes it as 1080p30 H.264 video with FFmpeg and streams it;
 the page plays it and lines the music up with the picture. Needs FFmpeg (`winget install Gyan.FFmpeg`); the
 NVIDIA encoder is used when there is one, so it's light on the PC. Drawing starts when the first TV asks for
@@ -50,8 +52,8 @@ the video. Up / Down there nudge the sound 20 ms earlier or later, in case it's 
 `LoopbackStreamer` captures the default playback device with WASAPI loopback and sends 16-bit stereo PCM in
 40 ms chunks (about 1.5 Mbps) over a WebSocket at `/ws`. Each chunk has a 16-byte header: type (1 = audio),
 channel count, two reserved bytes, sample rate (uint32), capture time in ms (float64), all little-endian.
-`ClientHub` keeps a small queue per TV and drops the oldest chunks if one falls behind. The page
-(`wwwroot/index.html`) schedules each chunk with Web Audio about 300 ms ahead and draws the bars from a Web
+`ClientHub` keeps a small queue per TV and drops the oldest chunks if one falls behind. The bars page
+(`wwwroot/bars.html`, at `/bars.html`) schedules each chunk with Web Audio about 300 ms ahead and draws the bars from a Web
 Audio analyser on what it's playing, so picture and sound match.
 
 Remote-control commands come back over the same WebSocket as JSON (`{"type":"control","action":"playpause"}`,
