@@ -19,6 +19,14 @@ and draws the bars from the sound it's playing. The TV only needs its web browse
 
 The bridge's console shows how many TVs are connected, the sound level it hears, and how much it's sending.
 
+## Video mode: the app's own visualizers
+
+Open `http://<pc-ip>:8765/video.html` instead. The bridge draws the visualizer on the PC with the app's own
+code (for now always **Rain**, Sunset palette), encodes it as 1080p30 H.264 video with FFmpeg and streams it;
+the page plays it and lines the music up with the picture. Needs FFmpeg (`winget install Gyan.FFmpeg`); the
+NVIDIA encoder is used when there is one, so it's light on the PC. Drawing starts when the first TV asks for
+the video. Up / Down there nudge the sound 20 ms earlier or later, in case it's slightly off on a TV.
+
 ## On the TV page
 
 - **OK** starts it (browsers only allow sound after a key press).
@@ -49,3 +57,11 @@ Audio analyser on what it's playing, so picture and sound match.
 Remote-control commands come back over the same WebSocket as JSON (`{"type":"control","action":"playpause"}`,
 `next`, `prev`). `MediaControl` runs them on whatever is playing through Windows' media sessions (the same
 thing the keyboard's media keys use) and sends `{"type":"nowPlaying","title","artist"}` when the song changes.
+
+Video mode: `VideoStreamer` renders the visualizer like `tools/Preview` does (RenderScale, quarter-res glow
+layer, composited to 1920x1080) on its own thread at a steady 30 fps tied to `BridgeClock`, feeds raw BGRA
+frames to FFmpeg (`h264_nvenc`, or `libx264`), and splits FFmpeg's fragmented MP4 output into boxes: ftyp + moov
+is the init segment every new viewer gets first, then each moof + mdat (about 200 ms) is broadcast on `/video`.
+The page appends them to a Media Source buffer and keeps playback near the newest fragment. Audio chunks carry
+`BridgeClock` times and the video's hello carries the time of its first frame, so the page schedules each chunk
+to play when the video shows the moment it was captured.

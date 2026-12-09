@@ -15,7 +15,23 @@ namespace MusicVisualizer.TvBridge;
 public sealed class ClientHub
 {
     private readonly ConcurrentDictionary<int, Channel<Outgoing>> _clients = new();
+    private readonly int _capacity;
+    private readonly bool _dropOldest;
+    private readonly string _what;
     private int _nextId;
+
+    /// <param name="capacity">Messages queued per client.</param>
+    /// <param name="dropOldest">
+    /// True for audio: a client that falls behind loses its oldest chunks. False for video, where a missing
+    /// fragment breaks the stream: a client that falls that far behind is disconnected instead (it reconnects
+    /// and starts fresh).
+    /// </param>
+    public ClientHub(int capacity = 64, bool dropOldest = true, string what = "TV")
+    {
+        _capacity = capacity;
+        _dropOldest = dropOldest;
+        _what = what;
+    }
 
     private readonly record struct Outgoing(byte[] Data, bool Text);
 
@@ -27,7 +43,9 @@ public sealed class ClientHub
     /// <summary>Queues an audio chunk for every client; returns how many there are.</summary>
     public int Broadcast(byte[] message)
     {
-        foreach (var queue in _clients.Values) queue.Writer.TryWrite(new Outgoing(message, false));
+        foreach (var queue in _clients.Values)
+            if (!queue.Writer.TryWrite(new Outgoing(message, false)) && !_dropOldest)
+                queue.Writer.TryComplete(); // too far behind: disconnect it
         return _clients.Count;
     }
 
@@ -38,17 +56,23 @@ public sealed class ClientHub
         foreach (var queue in _clients.Values) queue.Writer.TryWrite(new Outgoing(bytes, true));
     }
 
-    /// <param name="greeting">Text messages sent first: the hello, and what's playing now.</param>
-    public async Task ServeAsync(WebSocket ws, IEnumerable<string> greeting, IPAddress? from, CancellationToken token)
+    /// <param name="greeting">Text messages sent first: the hello, and (audio) what's playing now.</param>
+    /// <param name="greetingBinary">A binary message sent after the greeting (video: the stream's init segment).</param>
+    public async Task ServeAsync(WebSocket ws, IEnumerable<string> greeting, IPAddress? from, CancellationToken token, byte[]? greetingBinary = null)
     {
         int id = Interlocked.Increment(ref _nextId);
-        // About 2.5 s of audio at 40 ms a chunk.
-        var queue = Channel.CreateBounded<Outgoing>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
-        Console.WriteLine($"\n  TV connected: {from}");
+        var queue = Channel.CreateBounded<Outgoing>(new BoundedChannelOptions(_capacity)
+        {
+            FullMode = _dropOldest ? BoundedChannelFullMode.DropOldest : BoundedChannelFullMode.Wait,
+            SingleReader = true,
+        });
+        Console.WriteLine($"\n  {_what} connected: {from}");
         try
         {
             foreach (var text in greeting)
                 await ws.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, token);
+            if (greetingBinary != null)
+                await ws.SendAsync(greetingBinary, WebSocketMessageType.Binary, true, token);
             _clients[id] = queue;
 
             // Read commands from the TV, and notice when it closes.
@@ -71,11 +95,12 @@ public sealed class ClientHub
                 await ws.SendAsync(msg.Data, msg.Text ? WebSocketMessageType.Text : WebSocketMessageType.Binary, true, token);
             }
         }
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException) { }
+        // ChannelClosedException: the queue was closed because this client fell too far behind.
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ChannelClosedException) { }
         finally
         {
             _clients.TryRemove(id, out _);
-            Console.WriteLine($"\n  TV disconnected: {from}");
+            Console.WriteLine($"\n  {_what} disconnected: {from}");
         }
     }
 

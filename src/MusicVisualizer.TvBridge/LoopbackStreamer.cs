@@ -19,7 +19,6 @@ public sealed class LoopbackStreamer : IDisposable
     private const int Channels = 2;
 
     private readonly ClientHub _hub;
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly object _lock = new();
     private WasapiLoopbackCapture? _capture;
     private short[] _pending = [];
@@ -119,7 +118,7 @@ public sealed class LoopbackStreamer : IDisposable
         msg[0] = 1; // audio
         msg[1] = Channels;
         BitConverter.TryWriteBytes(msg.AsSpan(4), (uint)_sampleRate);
-        BitConverter.TryWriteBytes(msg.AsSpan(8), _clock.Elapsed.TotalMilliseconds);
+        BitConverter.TryWriteBytes(msg.AsSpan(8), BridgeClock.Ms);
         Buffer.BlockCopy(_pending, 0, msg, HeaderBytes, sampleBytes);
         _pendingFrames = 0;
         if (_hub.Broadcast(msg) > 0) Interlocked.Add(ref _bytesSent, msg.Length);

@@ -1,11 +1,13 @@
 // TV bridge, proof of concept: captures whatever this PC plays (WASAPI loopback) and streams it to a web
 // page on the TV, which plays the music and draws a visualizer from it. Run it, then open the address it
 // prints in the TV's web browser. See README.md.
+using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using MusicVisualizer.TvBridge;
+using MusicVisualizer.Visuals;
 
 const int Port = 8765;
 
@@ -24,6 +26,10 @@ var media = new MediaControl();
 media.NowPlayingChanged += json => hub.BroadcastText(json);
 hub.CommandReceived += action => _ = media.RunAsync(action);
 
+// Video mode: the bridge draws one of the app's visualizers and streams it (proof of concept: Rain, Sunset).
+var videoHub = new ClientHub(capacity: 150, dropOldest: false, what: "Video viewer");
+using var video = new VideoStreamer(videoHub, new RainVisualizer(), Palette.All.First(p => p.Name == "Sunset"));
+
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
 app.UseDefaultFiles();
@@ -40,6 +46,16 @@ app.Map("/ws", async ctx =>
     if (media.NowPlayingJson is { } np) greeting.Add(np);
     await hub.ServeAsync(ws, greeting, ctx.Connection.RemoteIpAddress, ctx.RequestAborted);
 });
+app.Map("/video", async ctx =>
+{
+    if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
+    video.EnsureStarted();
+    byte[] init;
+    try { init = await video.InitSegment.WaitAsync(TimeSpan.FromSeconds(15)); }
+    catch (Exception) { ctx.Response.StatusCode = 503; return; }
+    using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+    await videoHub.ServeAsync(ws, [video.HelloJson], ctx.Connection.RemoteIpAddress, ctx.RequestAborted, init);
+});
 
 await app.StartAsync();
 audio.Start();
@@ -50,7 +66,11 @@ Console.WriteLine("Music Visualizer TV bridge (proof of concept)");
 Console.WriteLine($"Capturing: {audio.DeviceName}  ({audio.FormatText})");
 Console.WriteLine();
 Console.WriteLine("On the TV, open the web browser and go to:");
-foreach (var ip in LanAddresses()) Console.WriteLine($"    http://{ip}:{Port}");
+foreach (var ip in LanAddresses())
+{
+    Console.WriteLine($"    http://{ip}:{Port}              simple bars, drawn by the TV");
+    Console.WriteLine($"    http://{ip}:{Port}/video.html   the app's Rain scene, streamed as video");
+}
 Console.WriteLine();
 Console.WriteLine("If Windows asks about the firewall, allow it on private networks. Ctrl+C to stop.");
 Console.WriteLine();

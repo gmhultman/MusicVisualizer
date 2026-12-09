@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!--
-    Proof of concept: streams whatever the PC plays to a web page on the TV, which plays it and draws bars.
-    Standalone on purpose (no reference to the app yet); see README.md.
+    Proof of concept: streams whatever the PC plays to a web page on the TV. Two modes: the page draws simple
+    bars itself (index.html), or the bridge draws the app's own visualizers and streams them as video
+    (video.html, using the app's code by project reference, like tools/Preview). See README.md.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -10,10 +11,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MusicVisualizerTvBridge</AssemblyName>
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <ProjectReference Include="..\MusicVisualizer.App\MusicVisualizer.App.csproj" />
   </ItemGroup>
 
   <ItemGroup>
