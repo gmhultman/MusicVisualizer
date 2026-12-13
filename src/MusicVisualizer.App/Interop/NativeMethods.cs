@@ -31,6 +31,8 @@ internal static partial class NativeMethods
 
     public const uint ES_CONTINUOUS = 0x80000000;
     public const uint ES_DISPLAY_REQUIRED = 0x00000002;
+    /// <summary>Keeps the PC from sleeping (the display may still turn off).</summary>
+    public const uint ES_SYSTEM_REQUIRED = 0x00000001;
 
     /// <summary>Keeps the display on and blocks the screensaver while ES_CONTINUOUS | ES_DISPLAY_REQUIRED is set on this thread.</summary>
     [LibraryImport("kernel32.dll")]
@@ -95,4 +97,13 @@ internal static partial class NativeMethods
 
     [LibraryImport("powrprof.dll")]
     public static partial uint CallNtPowerInformation(int informationLevel, nint inputBuffer, uint inputBufferLength, out uint outputBuffer, uint outputBufferLength);
+
+    // ---- TV stream
+
+    /// <summary>Asks for a finer system timer (1 ms) so the stream's frames go out at a steady pace.</summary>
+    [LibraryImport("winmm.dll")]
+    public static partial uint timeBeginPeriod(uint uPeriod);
+
+    [LibraryImport("winmm.dll")]
+    public static partial uint timeEndPeriod(uint uPeriod);
 }

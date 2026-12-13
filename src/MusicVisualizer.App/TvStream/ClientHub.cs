@@ -1,42 +1,41 @@
 using System.Collections.Concurrent;
-using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 
-namespace MusicVisualizer.TvBridge;
+namespace MusicVisualizer.TvStream;
 
 /// <summary>
-/// The connected TVs (or test browsers). Each has its own small queue; if one falls behind, its oldest
-/// messages are dropped rather than letting the audio pile up and drift further behind. Messages from the TV
-/// (remote-control commands) are passed to <see cref="CommandReceived"/>.
+/// The TVs (or phones) connected on one WebSocket endpoint: the video stream, or the control link that carries
+/// remote-control commands (passed to <see cref="CommandReceived"/>) and the menu state and song info.
+/// Each client has its own queue, so one slow TV doesn't hold up the others.
 /// </summary>
 public sealed class ClientHub
 {
     private readonly ConcurrentDictionary<int, Client> _clients = new();
     private readonly int _capacity;
     private readonly bool _dropOldest;
-    private readonly string _what;
     private int _nextId;
 
     /// <param name="capacity">Messages queued per client.</param>
     /// <param name="dropOldest">
-    /// True for audio: a client that falls behind loses its oldest chunks. False for video, where a missing
+    /// True (control link): a client that falls behind loses its oldest messages. False (video), where a missing
     /// fragment breaks the stream: a client that falls that far behind is disconnected instead (it reconnects
     /// and starts fresh).
     /// </param>
-    public ClientHub(int capacity = 64, bool dropOldest = true, string what = "TV")
+    public ClientHub(int capacity = 64, bool dropOldest = true)
     {
         _capacity = capacity;
         _dropOldest = dropOldest;
-        _what = what;
     }
+
+    /// <summary>A client connected or disconnected (the count changed). Raised on a background thread.</summary>
+    public event Action? ClientsChanged;
 
     private readonly record struct Outgoing(byte[] Data, bool Text);
 
-    /// <param name="WantsBinary">False for a page that only needs control and song info (no audio chunks).</param>
-    private sealed record Client(Channel<Outgoing> Queue, bool WantsBinary);
+    private sealed record Client(Channel<Outgoing> Queue);
 
     public int Count => _clients.Count;
 
@@ -46,15 +45,10 @@ public sealed class ClientHub
     /// <summary>Queues an audio chunk for every client; returns how many there are.</summary>
     public int Broadcast(byte[] message)
     {
-        int n = 0;
         foreach (var c in _clients.Values)
-        {
-            if (!c.WantsBinary) continue;
-            n++;
             if (!c.Queue.Writer.TryWrite(new Outgoing(message, false)) && !_dropOldest)
                 c.Queue.Writer.TryComplete(); // too far behind: disconnect it
-        }
-        return n;
+        return _clients.Count;
     }
 
     /// <summary>Queues a JSON text message for every client.</summary>
@@ -66,9 +60,7 @@ public sealed class ClientHub
 
     /// <param name="greeting">Text messages sent first: the hello, and (audio) what's playing now.</param>
     /// <param name="greetingBinary">A binary message sent after the greeting (video: the stream's init segment).</param>
-    /// <param name="wantsBinary">False: send this client text messages only (the video page's control link).</param>
-    public async Task ServeAsync(WebSocket ws, IEnumerable<string> greeting, IPAddress? from, CancellationToken token,
-                                 byte[]? greetingBinary = null, bool wantsBinary = true)
+    public async Task ServeAsync(WebSocket ws, IEnumerable<string> greeting, CancellationToken token, byte[]? greetingBinary = null)
     {
         int id = Interlocked.Increment(ref _nextId);
         var queue = Channel.CreateBounded<Outgoing>(new BoundedChannelOptions(_capacity)
@@ -76,12 +68,12 @@ public sealed class ClientHub
             FullMode = _dropOldest ? BoundedChannelFullMode.DropOldest : BoundedChannelFullMode.Wait,
             SingleReader = true,
         });
-        Console.WriteLine($"\n  {_what} connected: {from}");
         try
         {
             // Join first, then greet: anything broadcast meanwhile waits in the queue and goes out after the
             // greeting, so a newer state or the next video fragment is never missed.
-            _clients[id] = new Client(queue, wantsBinary);
+            _clients[id] = new Client(queue);
+            ClientsChanged?.Invoke();
             foreach (var text in greeting)
                 await ws.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, token);
             if (greetingBinary != null)
@@ -112,7 +104,7 @@ public sealed class ClientHub
         finally
         {
             _clients.TryRemove(id, out _);
-            Console.WriteLine($"\n  {_what} disconnected: {from}");
+            ClientsChanged?.Invoke();
         }
     }
 

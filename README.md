@@ -43,6 +43,7 @@ The app updates itself: it checks for a new version shortly after starting, down
 - **Smooth fades** between visualizers.
 - **Desktop overlay**: click-through, either as a strip along the bottom of the screen or full screen, with adjustable **overlay opacity**.
 - **Tray icon and global hotkeys**: control the app even while it's an overlay.
+- **Stream to TV**: show any visualizer on a TV, with the music playing from the TV, over your home network. Turn it on from the tray menu or **Settings → TV**, then open the address it shows in the TV's web browser (a smart TV, a Fire TV's Silk browser, or a phone). No app to install on the TV. The TV remote pauses and skips songs, and its own on-screen menu chooses which visualizers the TV shows, its colors (custom ones included) and auto-cycle. See [Stream to TV](#stream-to-tv).
 - **Idle mode** (optional): after a few minutes without keyboard or mouse input, the visualizer fills your main monitor and any other monitors go dark, until you move the mouse or press a key. It stays out of the way of full-screen apps, games, presentations and videos.
 - **Screensaver blocking**: keeps the display awake while music is playing and lets Windows sleep normally once it's quiet.
 - **Remembers your settings**: visualizer, palette, mode, window position, sound source and microphone, enabled visualizers and palettes, custom palettes, auto-cycle, fade, opacity, idle mode and scene options are saved to `%APPDATA%\MusicVisualizer\settings.json`.
@@ -135,7 +136,7 @@ Move the mouse to show the toolbar. It has a dropdown for each visualizer catego
 
 ### Tray icon
 
-Left-click the tray icon to bring back the window. Right-click it for a menu where you can toggle the overlay, pick a visualizer (grouped by category), palette or overlay layout, turn glow, **Auto-cycle** or **Listen to microphone** on or off, open **Settings…**, check for updates, or exit. The menu also shows which version you're running.
+Left-click the tray icon to bring back the window. Right-click it for a menu where you can toggle the overlay, pick a visualizer (grouped by category), palette or overlay layout, turn glow, **Auto-cycle**, **Listen to microphone** or **Stream to TV** on or off (with the address to open on the TV underneath while streaming), open **Settings…**, check for updates, or exit. The menu also shows which version you're running.
 
 ## Settings
 
@@ -147,6 +148,36 @@ Open the Settings window with the **Settings** button on the toolbar, the `S` ke
 - **Auto-cycle**: change the visualizer and/or colors on a timer or with each new song, in order or shuffled.
 - **Colors**: create, edit and delete custom palettes, and choose which palettes are included when cycling.
 - **Display**: effects (glow and fade transitions between visualizers), overlay opacity, and idle mode (on/off, how long to wait, and a "Try it now" button).
+- **TV**: Stream to TV on/off, the address to open on the TV (with a Copy button), what's connected, and the stream quality.
+
+## Stream to TV
+
+Turn on **Stream to TV** (tray menu, or **Settings → TV**). The first time, it offers to download FFmpeg (the video
+encoder, about 80 MB: the official LGPL build, checked against its published checksum and kept in the app's own
+folder); an FFmpeg that's already installed is used instead. Then open the address it shows, like
+`http://192.168.1.20:8765`, in the TV's web browser and press **OK** on the remote.
+
+| On the TV remote | Menu closed | Menu open |
+| --- | --- | --- |
+| **Up** | Open the menu | Move up |
+| **Down** | Next visualizer | Move down |
+| **OK** | Pause / play the music | Tick or untick a visualizer (ticking shows it); **Done** closes |
+| **Left / Right** | Previous / next song | Change colors, auto-cycle, shuffle; on a visualizer, show it |
+
+The TV keeps its own show, separate from the window on the PC: which visualizers it steps through, its colors and
+auto-cycle (off, every 2 / 5 / 10 minutes, or each new song). On a phone, tap for on-screen buttons.
+
+- **How it works:** the PC draws the visualizer itself, with the same code as the window, and streams it with
+  whatever the PC is playing as an ordinary video (720p H.264 + AAC), so the TV only has to play video and sound
+  and picture stay in sync. The PC's graphics card encodes it (NVIDIA, Intel or AMD; otherwise Windows' built-in
+  encoder). Drawing only runs while a TV is watching.
+- **Quality:** *TV* (720p, the default) plays smoothly on TV browsers; *High* (1080p) is sharper but stutters on
+  some TVs.
+- **The PC stays awake** while streaming, even if its own speakers are quiet. If streaming was on when the app
+  closed, it asks whether to keep streaming next time.
+- **If the TV can't connect:** the PC and the TV must be on the same network (a mesh router running its own
+  network counts as a different one), and the firewall or security software must let Music Visualizer accept
+  connections (port 8765).
 
 ## Requirements
 
@@ -186,6 +217,7 @@ src/MusicVisualizer.App/
   Audio/      loopback capture and FFT spectrum analysis
   Visuals/    the visualizers, palettes and shared rendering helpers (SkiaSharp)
   Services/   tray icon, global hotkeys, screensaver blocker, updater
+  TvStream/   Stream to TV: web server, video encoding (FFmpeg), the TV's show and its page (Web/index.html)
   Settings/   persisted user settings
   Interop/    Win32 P/Invoke declarations
 tests/MusicVisualizer.Tests/   xUnit tests

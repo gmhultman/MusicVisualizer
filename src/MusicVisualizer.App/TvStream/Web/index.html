@@ -171,7 +171,7 @@
   // ---------------------------------------------------------------- remote control and song info
 
   function connectControl() {
-    cws = new WebSocket('ws://' + location.host + '/ws?audio=0');
+    cws = new WebSocket('ws://' + location.host + '/control');
     cws.onopen = function () { controlConnected = true; };
     cws.onmessage = function (e) {
       if (typeof e.data !== 'string') return;

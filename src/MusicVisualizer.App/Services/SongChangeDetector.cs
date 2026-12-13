@@ -33,6 +33,10 @@ public sealed class SongChangeDetector : IDisposable
     /// <summary>A new song started. Title and artist are null when it was detected from a silence gap.</summary>
     public event Action<string?, string?>? SongChanged;
 
+    /// <summary>The song a reporting app is playing now (also before any change), or null.</summary>
+    public string? CurrentTitle { get; private set; }
+    public string? CurrentArtist { get; private set; }
+
     public SongChangeDetector(AudioEngine audio)
     {
         _audio = audio;
@@ -123,6 +127,8 @@ public sealed class SongChangeDetector : IDisposable
         if (key == _lastKey) return;
         bool first = _lastKey == null;
         _lastKey = key;
+        CurrentTitle = title;
+        CurrentArtist = artist.Length > 0 ? artist : null;
         _sinceSessionChange.Restart();
         if (raise && !first) SongChanged?.Invoke(title, artist.Length > 0 ? artist : null);
     }

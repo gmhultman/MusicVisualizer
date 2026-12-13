@@ -7,8 +7,9 @@ namespace MusicVisualizer.Services;
 
 /// <summary>
 /// Keeps the display awake and the screensaver away while music is playing, and lets
-/// Windows go idle normally once it has been quiet for <see cref="QuietHold"/>.
-/// Must be created on the UI thread: the execution state is per-thread.
+/// Windows go idle normally once it has been quiet for <see cref="QuietHold"/>. While streaming to a TV it
+/// also keeps the PC itself from sleeping (<see cref="KeepSystemAwake"/>), whatever the PC's own speakers do.
+/// Must be created on the UI thread: the execution state is per-thread, and each call replaces the last.
 /// </summary>
 public sealed class ScreensaverBlocker : IDisposable
 {
@@ -22,6 +23,25 @@ public sealed class ScreensaverBlocker : IDisposable
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(0.5) };
     private readonly Stopwatch _sinceHeard = new();
     private bool _blocking;
+    private bool _keepSystemAwake;
+
+    /// <summary>Keeps the PC awake (not necessarily its display), e.g. while streaming to a TV. UI thread only.</summary>
+    public bool KeepSystemAwake
+    {
+        get => _keepSystemAwake;
+        set
+        {
+            if (_keepSystemAwake == value) return;
+            _keepSystemAwake = value;
+            Apply(_blocking);
+        }
+    }
+
+    /// <summary>Sets this thread's execution state from both requests (each call replaces the previous one).</summary>
+    private void Apply(bool display) =>
+        NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS
+            | (display ? NativeMethods.ES_DISPLAY_REQUIRED : 0)
+            | (_keepSystemAwake ? NativeMethods.ES_SYSTEM_REQUIRED : 0));
 
     public ScreensaverBlocker(AudioEngine audio)
     {
@@ -37,9 +57,7 @@ public sealed class ScreensaverBlocker : IDisposable
         if (playing == _blocking) return;
 
         _blocking = playing;
-        NativeMethods.SetThreadExecutionState(playing
-            ? NativeMethods.ES_CONTINUOUS | NativeMethods.ES_DISPLAY_REQUIRED
-            : NativeMethods.ES_CONTINUOUS);
+        Apply(playing);
     }
 
     /// <summary>
@@ -49,7 +67,7 @@ public sealed class ScreensaverBlocker : IDisposable
     /// </summary>
     public bool OtherAppKeepsDisplayOn()
     {
-        if (_blocking) NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS);
+        if (_blocking) Apply(false);
         try
         {
             return NativeMethods.CallNtPowerInformation(NativeMethods.SystemExecutionState, 0, 0, out uint state, sizeof(uint)) == 0
@@ -57,14 +75,15 @@ public sealed class ScreensaverBlocker : IDisposable
         }
         finally
         {
-            if (_blocking) NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS | NativeMethods.ES_DISPLAY_REQUIRED);
+            if (_blocking) Apply(true);
         }
     }
 
     public void Dispose()
     {
         _timer.Stop();
-        if (_blocking) NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS);
+        NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS);
         _blocking = false;
+        _keepSystemAwake = false;
     }
 }

@@ -1,4 +1,4 @@
-namespace MusicVisualizer.TvBridge;
+namespace MusicVisualizer.TvStream;
 
 /// <summary>
 /// A small buffer between the audio capture (which delivers ~10 ms at a time, at the sound card's pace) and the
