@@ -362,11 +362,12 @@ public sealed record VideoQuality(string Name, int Width, int Height, int Bitrat
     public static readonly VideoQuality High = new("high", 1920, 1080, 10, 200, 0.4);
     public static readonly VideoQuality Tv = new("tv", 1280, 720, 4, 1000, 1.5);
 
-    /// <summary>The quality named on the command line (<c>--quality tv</c>), or high.</summary>
+    /// <summary>The quality named on the command line (<c>--quality high</c>), or tv: it plays smoothly
+    /// everywhere tested (Samsung TV, Fire TV, phone), where high was choppy on the Samsung.</summary>
     public static VideoQuality FromArgs(string[] args)
     {
         int i = Array.FindIndex(args, a => a.Equals("--quality", StringComparison.OrdinalIgnoreCase));
         string? name = i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
-        return string.Equals(name, "tv", StringComparison.OrdinalIgnoreCase) ? Tv : High;
+        return string.Equals(name, "high", StringComparison.OrdinalIgnoreCase) ? High : Tv;
     }
 }

@@ -76,8 +76,8 @@ foreach (var ip in LanAddresses())
 }
 Console.WriteLine();
 Console.WriteLine(quality == VideoQuality.Tv
-    ? "Video quality: tv (720p, gentler for TV browsers). Default is high: run without --quality tv."
-    : "Video quality: high (1080p). If a TV plays it choppily, restart with: dotnet run -c Release --project src/MusicVisualizer.TvBridge -- --quality tv");
+    ? "Video quality: tv (720p, smooth on TV browsers). For 1080p: add -- --quality high (may be choppy on some TVs)."
+    : "Video quality: high (1080p). If a TV plays it choppily, restart without --quality high.");
 Console.WriteLine("If Windows asks about the firewall, allow it on private networks. Ctrl+C to stop.");
 Console.WriteLine();
 FirewallCheck.Report(Port);

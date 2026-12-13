@@ -29,16 +29,17 @@ code (for now always **Rain**, Sunset palette) and streams it as an ordinary vid
 NVIDIA encoder is used when there is one, so it's light on the PC. Drawing starts when the first TV asks for
 the video.
 
-If a TV plays it choppily (Samsung's browser did at full quality), start the bridge with the gentler quality:
+It streams at the gentler `tv` quality by default, which plays smoothly on the Samsung TV, a Fire TV and a
+phone (Samsung's browser was choppy at full quality). For sharper 1080p on a device that copes:
 
 ```
-dotnet run -c Release --project src/MusicVisualizer.TvBridge -- --quality tv
+dotnet run -c Release --project src/MusicVisualizer.TvBridge -- --quality high
 ```
 
 | Quality | Picture | Bitrate | Pieces | Delay held on the TV |
 | --- | --- | --- | --- | --- |
-| `high` (default) | 1920×1080 | 10 Mbps | 200 ms | 0.4 s |
-| `tv` | 1280×720 | 4 Mbps | 1 s | 1.5 s |
+| `tv` (default) | 1280×720 | 4 Mbps | 1 s | 1.5 s |
+| `high` | 1920×1080 | 10 Mbps | 200 ms | 0.4 s |
 
 The bridge's status line counts soundtrack gaps and skips (both should stay at 0); the TV's status shows
 stalls (the player waited for data) and catch-ups (it jumped ahead after falling behind).
