@@ -40,8 +40,10 @@ public sealed class VideoStreamer : IDisposable
     private NamedPipeServerStream? _soundPipe;
     private int _sampleRate = 48000;
     private Process? _ffmpeg;
+    private readonly CancellationTokenSource _stop = new();
     private volatile bool _stopping;
     private volatile string? _lastError;
+    private int _exited;
 
     /// <summary>What to draw: set from any thread by <see cref="Show"/>, picked up by the render loop.</summary>
     private volatile Shown _target;
@@ -68,6 +70,10 @@ public sealed class VideoStreamer : IDisposable
     /// <summary>The last thing FFmpeg complained about, if it stopped.</summary>
     public string? LastError => _lastError;
 
+    /// <summary>The stream ended by itself (FFmpeg stopped: an encoder error, a driver reset...). Raised once, on a
+    /// background thread; not raised for <see cref="Dispose"/>.</summary>
+    public event Action<VideoStreamer>? Exited;
+
     /// <summary>Times the soundtrack ran dry mid-stream (silence inserted) and was trimmed (sound skipped).</summary>
     public (int Underruns, int Trims) SoundGlitches => _ring is { } r ? (r.Underruns, r.Trims) : (0, 0);
 
@@ -93,7 +99,7 @@ public sealed class VideoStreamer : IDisposable
         _sound = new SoundCapture(_ring);
         _sound.Start();
         string pipeName = $"mvtv_sound_{Environment.ProcessId}_{Guid.NewGuid():N}";
-        _soundPipe = new NamedPipeServerStream(pipeName, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.None, 0, 1 << 20);
+        _soundPipe = new NamedPipeServerStream(pipeName, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 1 << 20);
         new Thread(WriteSound) { IsBackground = true, Name = "TV soundtrack" }.Start();
 
         _ffmpeg = Process.Start(new ProcessStartInfo(_ffmpegPath, FfmpegArgs(pipeName))
@@ -115,18 +121,18 @@ public sealed class VideoStreamer : IDisposable
         $"-f rawvideo -pix_fmt bgra -s {_quality.Width}x{_quality.Height} -framerate {Fps} -i pipe:0 " +
         $@"-f s16le -ar {_sampleRate} -ac 2 -i \\.\pipe\{pipeName} " +
         "-map 0:v -map 1:a -c:a aac -b:a 192k -ar 48000 " +
-        _encoder.Args(_quality.BitrateMbps) + " " +
+        _encoder.Args(_quality.BitrateMbps) + $" -pix_fmt {_encoder.PixelFormat} " +
         // A keyframe every second, and a fragment at each keyframe and every FragmentMs: short pieces keep the
         // delay short, longer ones are easier on weak TV players.
-        $"-g {Fps} -pix_fmt yuv420p -f mp4 -movflags empty_moov+default_base_moof+frag_keyframe " +
+        $"-g {Fps} -f mp4 -movflags empty_moov+default_base_moof+frag_keyframe " +
         $"-frag_duration {_quality.FragmentMs * 1000} pipe:1";
 
     // ---------------------------------------------------------------- drawing
 
     private void RenderLoop()
     {
-        using var engine = new AudioEngine();
-        engine.Start();
+        AudioEngine? engine = null;
+        bool fineTimer = false;
         var shown = _target;
         float fade = 1f;
         int width = _quality.Width, height = _quality.Height;
@@ -156,17 +162,19 @@ public sealed class VideoStreamer : IDisposable
         var linear = new SKSamplingOptions(SKFilterMode.Linear);
         var full = new SKRect(0, 0, width, height);
         var background = new SKColor(8, 8, 13);
-        var stdin = _ffmpeg!.StandardInput.BaseStream;
         const float dt = 1f / Fps;
         double periodMs = 1000.0 / Fps;
         int soundPerFrame = _sampleRate / Fps; // 1600 at 48 kHz, 1470 at 44.1 kHz
-
-        // Windows sleeps in ~15 ms steps by default, which sends frames out in bursts; ask for 1 ms steps.
-        NativeMethods.timeBeginPeriod(1);
-        _clock.Start();
         long frame = 0;
         try
         {
+            engine = new AudioEngine();
+            engine.Start();
+            var stdin = _ffmpeg!.StandardInput.BaseStream;
+            // Windows sleeps in ~15 ms steps by default, which sends frames out in bursts; ask for 1 ms steps.
+            NativeMethods.timeBeginPeriod(1);
+            fineTimer = true;
+            _clock.Start();
             while (!_stopping)
             {
                 // Hold a steady frame rate tied to the clock, so the video's time stays matched to the sound's.
@@ -237,7 +245,8 @@ public sealed class VideoStreamer : IDisposable
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { /* FFmpeg stopped */ }
         finally
         {
-            NativeMethods.timeEndPeriod(1);
+            if (fineTimer) NativeMethods.timeEndPeriod(1);
+            engine?.Dispose();
             surface?.Dispose(); glow?.Dispose(); blur?.Dispose();
         }
     }
@@ -247,11 +256,12 @@ public sealed class VideoStreamer : IDisposable
     {
         try
         {
-            _soundPipe!.WaitForConnection();
-            foreach (var block in _soundQueue.GetConsumingEnumerable())
+            // Cancellable: if FFmpeg never opens the pipe (it failed to start), Dispose still ends this thread.
+            _soundPipe!.WaitForConnectionAsync(_stop.Token).GetAwaiter().GetResult();
+            foreach (var block in _soundQueue.GetConsumingEnumerable(_stop.Token))
                 _soundPipe.Write(MemoryMarshal.AsBytes(block.AsSpan()));
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
     }
 
     /// <summary>FFmpeg's output: the init segment once, then fragments for every TV.</summary>
@@ -269,17 +279,20 @@ public sealed class VideoStreamer : IDisposable
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         _init.TrySetException(new IOException(_lastError ?? "FFmpeg stopped."));
+        if (!_stopping && Interlocked.Exchange(ref _exited, 1) == 0) Exited?.Invoke(this);
     }
 
     public void Dispose()
     {
         _stopping = true;
+        _stop.Cancel();
         _soundQueue.CompleteAdding();
         _sound?.Dispose();
         try { _soundPipe?.Dispose(); } catch { }
         try { _ffmpeg?.StandardInput.Close(); } catch { }
         try { if (_ffmpeg is { HasExited: false }) _ffmpeg.Kill(); } catch { }
         _ffmpeg?.Dispose();
+        _stop.Dispose();
     }
 }
 

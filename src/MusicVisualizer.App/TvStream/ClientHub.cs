@@ -51,6 +51,12 @@ public sealed class ClientHub
         return _clients.Count;
     }
 
+    /// <summary>Disconnects every client (their pages reconnect and start over), e.g. when the video restarts.</summary>
+    public void DisconnectAll()
+    {
+        foreach (var c in _clients.Values) c.Queue.Writer.TryComplete();
+    }
+
     /// <summary>Queues a JSON text message for every client.</summary>
     public void BroadcastText(string json)
     {

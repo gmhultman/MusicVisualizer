@@ -42,8 +42,8 @@ public static class Ffmpeg
         return File.Exists(winget) ? winget : null;
     }
 
-    /// <summary>An H.264 encoder and the FFmpeg arguments for it at a given bitrate.</summary>
-    public sealed record Encoder(string Name, string Label, Func<int, string> Args);
+    /// <summary>An H.264 encoder, the FFmpeg arguments for it at a given bitrate, and the pixel format it takes.</summary>
+    public sealed record Encoder(string Name, string Label, Func<int, string> Args, string PixelFormat = "nv12");
 
     /// <summary>Hardware encoders first (NVIDIA, Intel, AMD), then Windows' own, then the CPU (not in LGPL builds).</summary>
     private static readonly Encoder[] Encoders =
@@ -52,21 +52,39 @@ public static class Ffmpeg
         new("h264_qsv", "Intel", m => $"-c:v h264_qsv -preset faster -b:v {m}M -maxrate {m}M -bufsize {m * 500}k -bf 0 -profile:v high"),
         new("h264_amf", "AMD", m => $"-c:v h264_amf -usage lowlatency -rc cbr -b:v {m}M -maxrate {m}M -bufsize {m * 500}k -bf 0 -profile:v high"),
         new("h264_mf", "Windows", m => $"-c:v h264_mf -rate_control cbr -b:v {m}M -bf 0"),
-        new("libx264", "CPU", m => $"-c:v libx264 -preset veryfast -tune zerolatency -b:v {m}M -maxrate {m}M -bufsize {m * 500}k -profile:v high"),
+        new("libx264", "CPU", m => $"-c:v libx264 -preset veryfast -tune zerolatency -b:v {m}M -maxrate {m}M -bufsize {m * 500}k -profile:v high", "yuv420p"),
     ];
 
-    /// <summary>The first encoder that actually works here (being listed isn't enough: it needs the right GPU and driver).</summary>
-    public static Encoder? PickEncoder(string exe) => Encoders.FirstOrDefault(e => Works(exe, e.Name));
+    private static readonly Dictionary<string, Encoder?> Chosen = new(StringComparer.OrdinalIgnoreCase);
 
-    private static bool Works(string exe, string encoder)
+    /// <summary>
+    /// The first encoder that actually works here, tried with the same options and size the stream uses (being
+    /// listed isn't enough: it needs the right GPU and driver, and accepts only some options). Remembered per
+    /// FFmpeg, so restarts are quick.
+    /// </summary>
+    public static Encoder? PickEncoder(string exe)
+    {
+        lock (Chosen)
+            if (Chosen.TryGetValue(exe, out var known)) return known;
+        var found = Encoders.FirstOrDefault(e => Works(exe, e));
+        lock (Chosen) Chosen[exe] = found;
+        return found;
+    }
+
+    private static bool Works(string exe, Encoder e)
     {
         try
         {
             using var p = Process.Start(new ProcessStartInfo(exe,
-                $"-hide_banner -loglevel error -f lavfi -i color=black:s=256x256:d=0.1 -frames:v 1 -c:v {encoder} -f null -")
+                $"-hide_banner -loglevel error -f lavfi -i color=black:s=1920x1080:r=30:d=0.2 -frames:v 3 " +
+                $"{e.Args(4)} -pix_fmt {e.PixelFormat} -f null -")
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true })!;
-            p.StandardError.ReadToEnd();
-            p.WaitForExit(15000);
+            _ = p.StandardError.ReadToEndAsync(); // drained so it can't block; not waited on
+            if (!p.WaitForExit(15000))
+            {
+                try { p.Kill(); } catch { }
+                return false; // a hung driver counts as not working
+            }
             return p.ExitCode == 0;
         }
         catch { return false; }
@@ -78,6 +96,16 @@ public static class Ffmpeg
     /// to ffmpeg.exe; throws on failure (no connection, checksum mismatch...).
     /// </summary>
     public static async Task<string> DownloadAsync(IProgress<double>? progress, CancellationToken token)
+    {
+        // The release is rebuilt daily: if it was replaced between reading the checksums and the download, the
+        // hashes won't match; one retry picks up the new pair.
+        try { return await DownloadOnceAsync(progress, token); }
+        catch (ChecksumMismatchException) { return await DownloadOnceAsync(progress, token); }
+    }
+
+    private sealed class ChecksumMismatchException(string message) : IOException(message);
+
+    private static async Task<string> DownloadOnceAsync(IProgress<double>? progress, CancellationToken token)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("MusicVisualizer");
@@ -109,7 +137,7 @@ public static class Ffmpeg
             await using (var f = File.OpenRead(tmp))
                 actual = Convert.ToHexString(await SHA256.HashDataAsync(f, token));
             if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The FFmpeg download didn't match its published checksum, so it wasn't used.");
+                throw new ChecksumMismatchException("The FFmpeg download didn't match its published checksum, so it wasn't used.");
 
             // Unpack into a fresh folder, then swap it in.
             string staging = OwnFolder + ".new";

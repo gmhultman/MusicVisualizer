@@ -76,7 +76,7 @@
 
   var started = false, cws = null, vws = null, controlConnected = false, videoConnected = false;
   var vhello = null, ms = null, sb = null, queue = [];
-  var vbytes = 0, lastVbytes = 0, vkbps = 0, seeks = 0, stalls = 0;
+  var vbytes = 0, lastVbytes = 0, vkbps = 0, seeks = 0, stalls = 0, lastVideoAt = 0;
   var statusHideAt = 0, statusPinned = false, toastTimer = 0, controlsTimer = 0;
 
   // ---------------------------------------------------------------- start (a key press is needed before sound)
@@ -99,10 +99,11 @@
   function connectVideo() {
     vws = new WebSocket('ws://' + location.host + '/video');
     vws.binaryType = 'arraybuffer';
-    vws.onopen = function () { videoConnected = true; };
+    vws.onopen = function () { videoConnected = true; lastVideoAt = performance.now(); };
     vws.onmessage = function (e) {
       if (typeof e.data === 'string') { vhello = JSON.parse(e.data); setupMediaSource(); return; }
       vbytes += e.data.byteLength;
+      lastVideoAt = performance.now();
       queue.push(e.data);
       pump();
     };
@@ -167,6 +168,14 @@
     }
     trimBuffer(false);
   }, 500);
+
+  // Watchdog: connected but no video for 10 s (the PC's encoder stopped and the link didn't close): reconnect.
+  setInterval(function () {
+    if (videoConnected && vws && performance.now() - lastVideoAt > 10000) {
+      lastVideoAt = performance.now();
+      try { vws.close(); } catch (e) { }
+    }
+  }, 2000);
 
   // ---------------------------------------------------------------- remote control and song info
 

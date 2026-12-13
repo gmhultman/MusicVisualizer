@@ -433,66 +433,82 @@ public partial class App : Application
 
     public void ToggleTvStream() => SetTvStreaming(!TvStreaming);
 
+    /// <summary>Turns streaming on (downloading FFmpeg first if needed, after asking) or off. One change at a time:
+    /// clicks while one is under way (or its question is open) are ignored.</summary>
+    public async void SetTvStreaming(bool on)
+    {
+        if (_tv == null || _tvBusy != null || on == TvStreaming) return;
+        SetTvBusy(on ? "Starting…" : "Stopping…");
+        try
+        {
+            if (on) await StartTvAsync();
+            else await StopTvAsync();
+        }
+        finally { SetTvBusy(null); }
+    }
+
     /// <summary>Restarts streaming if it's on (after the quality changed); TVs reconnect by themselves.</summary>
     public async void RestartTvStream()
     {
         if (_tv == null || !TvStreaming || _tvBusy != null) return;
+        SetTvBusy("Restarting…");
         try
         {
             await _tv.StopAsync();
-            SetTvStreaming(true);
+            await StartTvAsync();
         }
-        catch { /* SetTvStreaming reports its own problems */ }
+        finally { SetTvBusy(null); }
     }
 
-    /// <summary>Turns streaming on (downloading FFmpeg first if needed, after asking) or off.</summary>
-    public async void SetTvStreaming(bool on)
+    /// <summary>Starts streaming; on failure, says why and leaves everything off. Call with the busy flag set.</summary>
+    private async Task StartTvAsync()
     {
-        if (_tv == null || _tvBusy != null || on == TvStreaming) return;
         try
         {
-            if (on)
+            string? ffmpeg = Ffmpeg.Find();
+            if (ffmpeg == null)
             {
-                string? ffmpeg = Ffmpeg.Find();
-                if (ffmpeg == null)
-                {
-                    var answer = MessageBox.Show(
-                        "Streaming to a TV needs FFmpeg, a free video encoder (about " + Ffmpeg.DownloadMegabytes + " MB).\n\n" +
-                        "Download it now? It's the official build, checked before use, and kept in Music Visualizer's own folder.",
-                        "Stream to TV", MessageBoxButton.YesNo, MessageBoxImage.Question);
-                    if (answer != MessageBoxResult.Yes) return;
-                    ffmpeg = await DownloadFfmpegAsync();
-                }
-                SetTvBusy("Starting…");
-                await _tv.StartAsync(ffmpeg);
-                if (_songs?.CurrentTitle is { } title) _tv.SetNowPlaying(title, _songs.CurrentArtist);
-                if (_screensaver != null) _screensaver.KeepSystemAwake = true;
-                Settings.Tv.Streaming = true;
-                Settings.Save();
-                SetTvBusy(null);
-                var address = _tv.Addresses.FirstOrDefault();
-                _tray?.ShowMessage(address != null
-                    ? $"Streaming to TV. Open {address} in the TV's web browser."
-                    : "Streaming to TV, but this PC doesn't seem to be on a network the TV can reach.");
-                RaiseNotice("Streaming to TV");
+                var answer = MessageBox.Show(
+                    "Streaming to a TV needs FFmpeg, a free video encoder (about " + Ffmpeg.DownloadMegabytes + " MB).\n\n" +
+                    "Download it now? It's the official build, checked before use, and kept in Music Visualizer's own folder.",
+                    "Stream to TV", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (answer != MessageBoxResult.Yes) { TvStreamEnded(); return; }
+                ffmpeg = await DownloadFfmpegAsync();
             }
-            else
-            {
-                await _tv.StopAsync();
-                if (_screensaver != null) _screensaver.KeepSystemAwake = false;
-                Settings.Tv.Streaming = false;
-                Settings.Save();
-                RaiseNotice("Stopped streaming to TV");
-            }
+            SetTvBusy("Starting…");
+            await _tv!.StartAsync(ffmpeg);
+            if (_songs?.CurrentTitle is { } title) _tv.SetNowPlaying(title, _songs.CurrentArtist);
+            if (_screensaver != null) _screensaver.KeepSystemAwake = true;
+            Settings.Tv.Streaming = true;
+            Settings.Save();
+            var address = _tv.Addresses.FirstOrDefault();
+            _tray?.ShowMessage(address != null
+                ? $"Streaming to TV. Open {address} in the TV's web browser."
+                : "Streaming to TV, but this PC doesn't seem to be on a network the TV can reach.");
+            RaiseNotice("Streaming to TV");
         }
         catch (Exception ex)
         {
-            SetTvBusy(null);
+            TvStreamEnded();
             MessageBox.Show($"Couldn't start streaming to the TV.\n\n{ex.Message}", "Stream to TV", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        finally
+    }
+
+    private async Task StopTvAsync()
+    {
+        await _tv!.StopAsync();
+        TvStreamEnded();
+        RaiseNotice("Stopped streaming to TV");
+    }
+
+    /// <summary>Streaming is off: let the PC sleep again, and don't offer to carry on next time.</summary>
+    private void TvStreamEnded()
+    {
+        if (_screensaver != null) _screensaver.KeepSystemAwake = false;
+        if (Settings.Tv.Streaming)
         {
-            SetTvBusy(null);
+            Settings.Tv.Streaming = false;
+            Settings.Save();
         }
     }
 
@@ -513,15 +529,18 @@ public partial class App : Application
     /// <summary>Streaming was on when the app last closed: ask whether to keep streaming.</summary>
     private void AskToKeepStreaming()
     {
-        var answer = MessageBox.Show(
+        if (_tvBusy != null || TvStreaming) return;
+        SetTvBusy("Waiting for an answer…");
+        MessageBoxResult answer;
+        try
+        {
+            answer = MessageBox.Show(
             "Music Visualizer was streaming to your TV when it last closed. Keep streaming?",
             "Stream to TV", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (answer == MessageBoxResult.Yes) SetTvStreaming(true);
-        else
-        {
-            Settings.Tv.Streaming = false;
-            Settings.Save();
         }
+        finally { SetTvBusy(null); }
+        if (answer == MessageBoxResult.Yes) SetTvStreaming(true);
+        else TvStreamEnded();
     }
 
     public void Quit()

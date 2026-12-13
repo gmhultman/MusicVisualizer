@@ -30,6 +30,8 @@ public sealed class TvStreamService : IAsyncDisposable
     private readonly ClientHub _control = new();
     private readonly ClientHub _videoHub = new(capacity: 150, dropOldest: false);
     private readonly object _videoLock = new();
+    private readonly SemaphoreSlim _onOff = new(1, 1); // one start or stop at a time
+    private int _videoUsers; // viewers attached to (or waiting for) the current video, under _videoLock
     private readonly IReadOnlyList<IVisualizer> _visualizers = VisualizerCatalog.CreateAll();
     private WebApplication? _web;
     private TvShow? _show;
@@ -79,6 +81,13 @@ public sealed class TvStreamService : IAsyncDisposable
     /// </summary>
     public async Task StartAsync(string ffmpegPath)
     {
+        await _onOff.WaitAsync();
+        try { await StartLockedAsync(ffmpegPath); }
+        finally { _onOff.Release(); }
+    }
+
+    private async Task StartLockedAsync(string ffmpegPath)
+    {
         if (IsRunning) return;
         LastError = null;
         _ffmpeg = ffmpegPath;
@@ -117,6 +126,13 @@ public sealed class TvStreamService : IAsyncDisposable
     }
 
     public async Task StopAsync()
+    {
+        await _onOff.WaitAsync();
+        try { await StopLockedAsync(); }
+        finally { _onOff.Release(); }
+    }
+
+    private async Task StopLockedAsync()
     {
         var web = _web;
         if (web == null) return;
@@ -176,54 +192,101 @@ public sealed class TvStreamService : IAsyncDisposable
     private async Task ServeVideoAsync(HttpContext ctx)
     {
         if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
-        VideoStreamer video;
-        byte[] init;
+        VideoStreamer? video = null;
         try
         {
-            video = StartVideo();
-            init = await video.InitSegment.WaitAsync(TimeSpan.FromSeconds(20));
-        }
-        catch (Exception ex)
-        {
-            LastError = $"The video didn't start: {ex.Message}";
-            StopVideo();
-            StatusChanged?.Invoke();
-            ctx.Response.StatusCode = 503;
-            return;
-        }
-        using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
-        try
-        {
+            byte[] init;
+            try
+            {
+                video = StartVideo();
+                init = await video.InitSegment.WaitAsync(TimeSpan.FromSeconds(20));
+                if (LastError != null) { LastError = null; StatusChanged?.Invoke(); } // working again
+            }
+            catch (Exception ex)
+            {
+                if (IsRunning) LastError = $"The video didn't start: {ex.Message}";
+                if (video != null) StopVideo(video);
+                StatusChanged?.Invoke();
+                ctx.Response.StatusCode = 503;
+                return;
+            }
+            using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
             await _videoHub.ServeAsync(ws, [video.HelloJson], ctx.RequestAborted, init);
         }
         finally
         {
-            // The last viewer left: stop drawing after a while (another may connect in the meantime).
-            if (_videoHub.Count == 0) _videoStopTimer?.Change(IdleVideoTimeout, Timeout.InfiniteTimeSpan);
+            if (video != null) ReleaseVideo(video);
         }
     }
 
+    /// <summary>Joins the current video, starting one if there's none. Each call is matched by <see cref="ReleaseVideo"/>.</summary>
     private VideoStreamer StartVideo()
     {
         lock (_videoLock)
         {
             _videoStopTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-            if (_video != null) return _video;
-            var show = _show ?? throw new InvalidOperationException("Streaming is off.");
-            _video = new VideoStreamer(_videoHub, _ffmpeg!, _encoder!, _settings.Tv.Quality, show.Current, show.Palette) { Glow = _glow };
-            _video.Start();
-            _videoStopTimer ??= new Timer(_ => { if (_videoHub.Count == 0) StopVideo(); });
+            if (_video == null)
+            {
+                var show = _show ?? throw new InvalidOperationException("Streaming is off.");
+                var video = new VideoStreamer(_videoHub, _ffmpeg!, _encoder!, _settings.Tv.Quality, show.Current, show.Palette) { Glow = _glow };
+                video.Exited += OnVideoExited;
+                _video = video;
+                _videoUsers = 0;
+                video.Start();
+            }
+            _videoUsers++;
             return _video;
+        }
+    }
+
+    /// <summary>A viewer left: when nobody is watching, stop drawing after a while (another may come meanwhile).</summary>
+    private void ReleaseVideo(VideoStreamer video)
+    {
+        lock (_videoLock)
+        {
+            if (!ReferenceEquals(video, _video)) return;
+            if (--_videoUsers > 0) return;
+            _videoStopTimer ??= new Timer(_ => StopIdleVideo());
+            _videoStopTimer.Change(IdleVideoTimeout, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void StopIdleVideo()
+    {
+        lock (_videoLock)
+            if (_video != null && _videoUsers <= 0) StopVideo(_video);
+    }
+
+    /// <summary>FFmpeg stopped by itself: drop that video and disconnect its viewers, whose pages reconnect and
+    /// start a fresh one.</summary>
+    private void OnVideoExited(VideoStreamer video)
+    {
+        lock (_videoLock)
+        {
+            if (!ReferenceEquals(video, _video)) return;
+            LastError = $"The video stopped ({video.LastError ?? "FFmpeg exited"}); TVs reconnect by themselves.";
+            StopVideo(video);
+        }
+        StatusChanged?.Invoke();
+    }
+
+    /// <summary>Stops <paramref name="video"/> if it's still the current one, and disconnects its viewers.</summary>
+    private void StopVideo(VideoStreamer video)
+    {
+        lock (_videoLock)
+        {
+            if (!ReferenceEquals(video, _video)) return;
+            _video = null;
+            _videoUsers = 0;
+            video.Dispose();
+            _videoHub.DisconnectAll();
         }
     }
 
     private void StopVideo()
     {
         lock (_videoLock)
-        {
-            _video?.Dispose();
-            _video = null;
-        }
+            if (_video != null) StopVideo(_video);
     }
 
     private void ShowOnVideo(IVisualizer visualizer, Palette palette)
