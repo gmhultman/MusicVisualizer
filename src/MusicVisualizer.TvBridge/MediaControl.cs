@@ -13,6 +13,7 @@ public sealed class MediaControl
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _session;
     private string _lastKey = "";
+    private readonly object _keyLock = new();
 
     /// <summary>The latest "now playing" message for the TV, or null before anything has played.</summary>
     public string? NowPlayingJson { get; private set; }
@@ -78,8 +79,11 @@ public sealed class MediaControl
             string title = p?.Title ?? "", artist = p?.Artist ?? "";
             if (title.Length == 0) return;
             string key = artist + "\u0001" + title;
-            if (key == _lastKey) return;
-            _lastKey = key;
+            lock (_keyLock)
+            {
+                if (key == _lastKey) return;
+                _lastKey = key;
+            }
             NowPlayingJson = JsonSerializer.Serialize(new { type = "nowPlaying", title, artist });
             NowPlayingChanged?.Invoke(NowPlayingJson);
         }

@@ -21,6 +21,7 @@ public sealed class TvShow : IDisposable
     private readonly Random _rng = new();
     private readonly Timer _timer;
     private DateTime _shownAt = DateTime.UtcNow;
+    private DateTime _lastSongStep = DateTime.MinValue;
 
     public TvShow(IReadOnlyList<IVisualizer> all, TvSettings settings, VideoStreamer video, ClientHub hub)
     {
@@ -86,8 +87,8 @@ public sealed class TvShow : IDisposable
                 default: return false;
             }
             _settings.Save();
+            Broadcast();
         }
-        Broadcast();
         return true;
     }
 
@@ -97,10 +98,13 @@ public sealed class TvShow : IDisposable
         lock (_lock)
         {
             if (_settings.Cycle != "song") return;
+            // Players often report one new song as a burst of changes (title, then artist): count it once.
+            if (DateTime.UtcNow - _lastSongStep < TimeSpan.FromSeconds(3)) return;
+            _lastSongStep = DateTime.UtcNow;
             Step(1, auto: true);
             _settings.Save();
+            Broadcast();
         }
-        Broadcast();
     }
 
     private void OnTick()
@@ -111,8 +115,8 @@ public sealed class TvShow : IDisposable
             if (DateTime.UtcNow - _shownAt < TimeSpan.FromMinutes(minutes)) return;
             Step(1, auto: true);
             _settings.Save();
+            Broadcast();
         }
-        Broadcast();
     }
 
     // ---------------------------------------------------------------- changes (called under the lock)
@@ -164,14 +168,17 @@ public sealed class TvShow : IDisposable
         _video.Show(Current, p);
     }
 
-    private HashSet<string> EnabledNames() =>
-        _settings.Enabled.Count == 0
-            ? _all.Select(v => v.Name).ToHashSet()
-            : _settings.Enabled.Where(n => Find(n) != null).ToHashSet();
+    /// <summary>The rotation, by the visualizers' own names; all of them if the saved list is empty or stale.</summary>
+    private HashSet<string> EnabledNames()
+    {
+        var names = (_settings.Enabled ?? []).Select(n => Find(n)?.Name).OfType<string>().ToHashSet();
+        return names.Count > 0 ? names : _all.Select(v => v.Name).ToHashSet();
+    }
 
     private IVisualizer? Find(string name) =>
         _all.FirstOrDefault(v => v.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Sends every TV the state. Called under the lock, so TVs never get an older state after a newer one.</summary>
     private void Broadcast() => _hub.BroadcastText(StateJson());
 
     public void Dispose() => _timer.Dispose();

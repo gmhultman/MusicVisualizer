@@ -79,11 +79,13 @@ public sealed class ClientHub
         Console.WriteLine($"\n  {_what} connected: {from}");
         try
         {
+            // Join first, then greet: anything broadcast meanwhile waits in the queue and goes out after the
+            // greeting, so a newer state or the next video fragment is never missed.
+            _clients[id] = new Client(queue, wantsBinary);
             foreach (var text in greeting)
                 await ws.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, token);
             if (greetingBinary != null)
                 await ws.SendAsync(greetingBinary, WebSocketMessageType.Binary, true, token);
-            _clients[id] = new Client(queue, wantsBinary);
 
             // Read commands from the TV, and notice when it closes.
             var receive = Task.Run(async () =>

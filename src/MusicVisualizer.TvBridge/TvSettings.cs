@@ -34,8 +34,14 @@ public sealed class TvSettings
     {
         try
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<TvSettings>(File.ReadAllText(FilePath), Json) ?? new();
+            if (File.Exists(FilePath) && JsonSerializer.Deserialize<TvSettings>(File.ReadAllText(FilePath), Json) is { } s)
+            {
+                s.Enabled ??= [];
+                s.Current ??= "Rain";
+                s.Palette ??= "Sunset";
+                s.Cycle ??= "off";
+                return s;
+            }
         }
         catch { /* unreadable: start fresh */ }
         return new();
@@ -46,7 +52,10 @@ public sealed class TvSettings
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+            // Write a temporary file and swap it in, so a crash mid-write can't leave a half-written file.
+            string tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+            File.Move(tmp, FilePath, overwrite: true);
         }
         catch { /* not fatal */ }
     }
