@@ -9,7 +9,8 @@ using System.Net.WebSockets;
 using MusicVisualizer.TvBridge;
 using MusicVisualizer.Visuals;
 
-// Options: --visualizer <name> (default Rain), --palette <name> (default Sunset), --quality tv|high, --port <n>.
+// Options: --visualizer <name>, --palette <name> (both default to what the TV's menu last chose),
+// --quality tv|high, --port <n>.
 string? Arg(string name)
 {
     int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -18,20 +19,31 @@ string? Arg(string name)
 int Port = int.TryParse(Arg("--port"), out int port) ? port : 8765;
 
 var allVisualizers = VisualizerCatalog.CreateAll();
-string visName = Arg("--visualizer") ?? "Rain";
+var tvSettings = TvSettings.Load();
+string visName = Arg("--visualizer") ?? tvSettings.Current;
 var visualizer = allVisualizers.FirstOrDefault(v => v.Name.Equals(visName, StringComparison.OrdinalIgnoreCase));
 if (visualizer == null)
 {
-    Console.WriteLine($"Unknown visualizer '{visName}'. Choose one of: {string.Join(", ", allVisualizers.Select(v => v.Name))}");
-    return;
+    if (Arg("--visualizer") != null)
+    {
+        Console.WriteLine($"Unknown visualizer '{visName}'. Choose one of: {string.Join(", ", allVisualizers.Select(v => v.Name))}");
+        return;
+    }
+    visualizer = allVisualizers[0]; // a saved name that no longer exists
 }
-string palName = Arg("--palette") ?? "Sunset";
+string palName = Arg("--palette") ?? tvSettings.Palette;
 var palette = Palette.All.FirstOrDefault(p => p.Name.Equals(palName, StringComparison.OrdinalIgnoreCase));
 if (palette == null)
 {
-    Console.WriteLine($"Unknown palette '{palName}'. Choose one of: {string.Join(", ", Palette.All.Select(p => p.Name))}");
-    return;
+    if (Arg("--palette") != null)
+    {
+        Console.WriteLine($"Unknown palette '{palName}'. Choose one of: {string.Join(", ", Palette.All.Select(p => p.Name))}");
+        return;
+    }
+    palette = Palette.All[0];
 }
+tvSettings.Current = visualizer.Name;
+tvSettings.Palette = palette.Name;
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -45,13 +57,26 @@ builder.Logging.SetMinimumLevel(LogLevel.Warning);
 var hub = new ClientHub();
 using var audio = new LoopbackStreamer(hub);
 var media = new MediaControl();
-media.NowPlayingChanged += json => hub.BroadcastText(json);
-hub.CommandReceived += action => _ = media.RunAsync(action);
 
-// Video mode: the bridge draws one of the app's visualizers and streams it.
+// Video mode: the bridge draws one of the app's visualizers and streams it; TvShow decides which (the TV's menu).
 var videoHub = new ClientHub(capacity: 150, dropOldest: false, what: "Video viewer");
 var quality = VideoQuality.FromArgs(args);
 using var video = new VideoStreamer(videoHub, audio, visualizer, palette, quality);
+using var show = new TvShow(allVisualizers, tvSettings, video, hub);
+
+bool firstSong = true;
+media.NowPlayingChanged += json =>
+{
+    hub.BroadcastText(json);
+    if (firstSong) firstSong = false; // what was already playing at startup isn't a new song
+    else show.OnSongChanged();
+};
+// Remote buttons: play/pause and skip go to the PC's player; menu choices go to the show.
+hub.CommandReceived += action =>
+{
+    if (action is "playpause" or "next" or "prev") _ = media.RunAsync(action);
+    else show.Handle(action);
+};
 
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
@@ -65,7 +90,7 @@ app.Map("/ws", async ctx =>
 {
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
     using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
-    var greeting = new List<string> { audio.HelloJson };
+    var greeting = new List<string> { audio.HelloJson, show.StateJson() };
     if (media.NowPlayingJson is { } np) greeting.Add(np);
     // ?audio=0: the video page, which gets its sound inside the video and only needs control and song info.
     bool wantsAudio = ctx.Request.Query["audio"] != "0";
@@ -89,7 +114,7 @@ await media.StartAsync();
 Console.WriteLine();
 Console.WriteLine("Music Visualizer TV bridge (proof of concept)");
 Console.WriteLine($"Capturing: {audio.DeviceName}  ({audio.FormatText})");
-Console.WriteLine($"Showing: {visualizer.Name}, {palette.Name} colors   (change with --visualizer <name> --palette <name>)");
+Console.WriteLine($"Showing: {visualizer.Name}, {palette.Name} colors   (press Up on the TV remote for the menu)");
 Console.WriteLine();
 Console.WriteLine("On the TV, open the web browser and go to:");
 foreach (var ip in LanAddresses())

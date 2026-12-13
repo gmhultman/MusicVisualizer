@@ -33,8 +33,12 @@ public sealed class VideoStreamer : IDisposable
     private AudioRing? _ring;
     private NamedPipeServerStream? _soundPipe;
     private int _sampleRate = 48000;
-    private readonly IVisualizer _visualizer;
-    private readonly Palette _palette;
+    /// <summary>What to draw: set from any thread by <see cref="Show"/>, picked up by the render loop.</summary>
+    private volatile Shown _target;
+    private sealed record Shown(IVisualizer Visualizer, Palette Palette);
+
+    /// <summary>Seconds each way for the fade through black when the visualizer changes.</summary>
+    private const float FadeSeconds = 0.3f;
     private readonly TaskCompletionSource<byte[]> _init = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _startLock = new();
     private Process? _ffmpeg;
@@ -46,9 +50,11 @@ public sealed class VideoStreamer : IDisposable
         _hub = hub;
         _quality = quality;
         _audio = audio;
-        _visualizer = visualizer;
-        _palette = palette;
+        _target = new Shown(visualizer, palette);
     }
+
+    /// <summary>Switches what's drawn: a new visualizer fades out and in through black; a new palette applies at once.</summary>
+    public void Show(IVisualizer visualizer, Palette palette) => _target = new Shown(visualizer, palette);
 
     /// <summary>Bridge-clock time of the first frame: video time t shows what the PC heard at StartMs + t.</summary>
     public double StartMs { get; private set; }
@@ -71,7 +77,7 @@ public sealed class VideoStreamer : IDisposable
         mime = $"video/mp4; codecs=\"{Codec}, mp4a.40.2\"",
         startMs = StartMs,
         fps = Fps,
-        visualizer = _visualizer.Name,
+        visualizer = _target.Visualizer.Name,
         quality = _quality.Name,
         bufferSec = _quality.BufferSec, // how far behind the newest video the page should play
     });
@@ -114,7 +120,7 @@ public sealed class VideoStreamer : IDisposable
             new Thread(ReadOutput) { IsBackground = true, Name = "fMP4 reader" }.Start();
             _renderThread = new Thread(RenderLoop) { IsBackground = true, Name = "Video render", Priority = ThreadPriority.AboveNormal };
             _renderThread.Start();
-            Console.WriteLine($"\n  Video: {_visualizer.Name}, {Width}x{Height} @ {Fps} fps, {_quality.BitrateMbps} Mbps, " +
+            Console.WriteLine($"\n  Video: {_target.Visualizer.Name}, {Width}x{Height} @ {Fps} fps, {_quality.BitrateMbps} Mbps, " +
                               $"{_quality.FragmentMs} ms pieces ({_quality.Name} quality), encoder {EncoderName}");
         }
     }
@@ -142,18 +148,31 @@ public sealed class VideoStreamer : IDisposable
     {
         using var engine = new AudioEngine();
         engine.Start();
-        var vis = _visualizer;
-        float rs = vis.RenderScale;
+        var shown = _target;
+        float fade = 1f;
         // Always draw at 1080p, then scale to the stream's size (720p for "tv"). Some scenes move things in
         // whole-pixel steps to save CPU (Seasons' swaying trees); drawn at 720p those steps are big enough to
         // look jerky, drawn larger and shrunk they blend smoothly. Everything comes out a little sharper too.
         const int DrawWidth = 1920, DrawHeight = 1080;
-        int w = (int)MathF.Round(Math.Max(Width, DrawWidth) * rs), h = (int)MathF.Round(Math.Max(Height, DrawHeight) * rs);
-        int gw = (w + 3) / 4, gh = (h + 3) / 4;
-        using var surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
-        using var glow = SKSurface.Create(new SKImageInfo(gw, gh, SKColorType.Bgra8888, SKAlphaType.Premul));
+        // The drawing surfaces depend on the visualizer's RenderScale, so they're remade when it changes.
+        float rs = 0;
+        int w = 0, h = 0, gw = 0, gh = 0;
+        SKSurface? surface = null, glow = null;
+        SKPaint? blur = null;
+        void EnsureSurfaces(float scale)
+        {
+            if (scale == rs && surface != null) return;
+            surface?.Dispose(); glow?.Dispose(); blur?.Dispose();
+            rs = scale;
+            w = (int)MathF.Round(Math.Max(Width, DrawWidth) * rs);
+            h = (int)MathF.Round(Math.Max(Height, DrawHeight) * rs);
+            gw = (w + 3) / 4; gh = (h + 3) / 4;
+            surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+            glow = SKSurface.Create(new SKImageInfo(gw, gh, SKColorType.Bgra8888, SKAlphaType.Premul));
+            blur = new SKPaint { ImageFilter = SKImageFilter.CreateBlur(10f * rs, 10f * rs) };
+        }
         using var output = SKSurface.Create(new SKImageInfo(Width, Height, SKColorType.Bgra8888, SKAlphaType.Premul));
-        using var blur = new SKPaint { ImageFilter = SKImageFilter.CreateBlur(10f * rs, 10f * rs) };
+        using var dim = new SKPaint();
         var linear = new SKSamplingOptions(SKFilterMode.Linear);
         var stdin = _ffmpeg!.StandardInput.BaseStream;
         var background = new SKColor(8, 8, 13);
@@ -174,17 +193,32 @@ public sealed class VideoStreamer : IDisposable
                 while (due - BridgeClock.Ms > 1.5) Thread.Sleep(1);
                 bool behind = BridgeClock.Ms - due > periodMs * 2;
 
+                // A new visualizer: fade the old one out, swap, fade the new one in. A new palette: at once.
+                var target = _target;
+                if (!ReferenceEquals(target.Visualizer, shown.Visualizer))
+                {
+                    fade -= dt / FadeSeconds;
+                    if (fade <= 0) { fade = 0; shown = target; }
+                }
+                else
+                {
+                    shown = target;
+                    if (fade < 1) fade = MathF.Min(1, fade + dt / FadeSeconds);
+                }
+                var vis = shown.Visualizer;
+
                 if (!behind || frame == 0)
                 {
+                    EnsureSurfaces(vis.RenderScale);
                     var audio = engine.Update(dt);
-                    var c = surface.Canvas;
+                    var c = surface!.Canvas;
                     c.Clear(SKColors.Transparent);
-                    var g = glow.Canvas;
+                    var g = glow!.Canvas;
                     g.Clear(SKColors.Transparent);
                     g.Save();
                     g.Scale(gw / (float)w, gh / (float)h);
                     g.SaveLayer(blur);
-                    vis.Render(new RenderContext(c, w, h, rs, audio, _palette, dt, g, false));
+                    vis.Render(new RenderContext(c, w, h, rs, audio, shown.Palette, dt, g, false));
                     g.Restore();
                     g.Restore();
 
@@ -197,6 +231,11 @@ public sealed class VideoStreamer : IDisposable
                     if (!vis.GlowAbove) oc.DrawImage(glowImg, full, linear);
                     oc.DrawImage(main, full, linear);
                     if (vis.GlowAbove) oc.DrawImage(glowImg, full, linear);
+                    if (fade < 1)
+                    {
+                        dim.Color = SKColors.Black.WithAlpha((byte)(255 * (1 - fade)));
+                        oc.DrawRect(full, dim);
+                    }
                     oc.Flush();
                 }
                 // When running late, the previous picture is sent again so the video keeps pace with the clock.
@@ -212,7 +251,11 @@ public sealed class VideoStreamer : IDisposable
             }
         }
         catch (IOException) { /* ffmpeg exited */ }
-        finally { timeEndPeriod(1); }
+        finally
+        {
+            timeEndPeriod(1);
+            surface?.Dispose(); glow?.Dispose(); blur?.Dispose();
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint period);

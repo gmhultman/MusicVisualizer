@@ -52,9 +52,24 @@ dotnet run -c Release --project src/MusicVisualizer.TvBridge -- --visualizer Sea
 The bridge's status line counts soundtrack gaps and skips (both should stay at 0); the TV's status shows
 stalls (the player waited for data) and catch-ups (it jumped ahead after falling behind).
 
+## Choosing what the TV shows
+
+Press **Up** on the remote for the menu (on a phone, tap and then ☰):
+
+- **Colors**, **Auto-cycle** (off, every 2 / 5 / 10 minutes, or each new song) and **Shuffle**: Left / Right
+  to change.
+- **Visualizers**: OK ticks or unticks one; ticking one also shows it. Left / Right on one shows it without
+  changing the ticks. The ticked ones are what **Down** (next visualizer) and auto-cycle step through.
+- **Done** (or the remote's Back/Return) closes it; it also closes itself after 30 seconds.
+
+Changes fade through black, and every connected TV stays in step. The bridge remembers the TV's choices in
+`%APPDATA%\MusicVisualizer\tvbridge.json`, separate from the desktop app's settings; `--visualizer` and
+`--palette` on the command line override them at startup.
+
 ## On the TV page
 
 - **OK** starts it (browsers only allow sound after a key press).
+- **Up** opens the menu above; **Down** goes to the next visualizer.
 - **OK or Play/Pause** then pauses and resumes the music on the PC; **Left / Right** (or the remote's skip
   buttons) go to the previous or next song. Works with Samsung and Fire TV remotes. The song and artist
   show at the top when the song changes.

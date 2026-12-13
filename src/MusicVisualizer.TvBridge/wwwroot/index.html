@@ -20,6 +20,21 @@
   #controls button { width: 96px; height: 96px; border-radius: 50%; border: 0; font-size: 40px; color: #fff;
                      background: rgba(255,255,255,.14); cursor: pointer; }
   .faded { opacity: 0; pointer-events: none; }
+  /* The menu: sized in vh so it fits whatever size the TV browser reports. */
+  #menu { position: fixed; top: 4vh; right: 3vw; bottom: 4vh; width: 34vw; min-width: 300px; overflow-y: auto;
+          background: rgba(12,12,20,.92); border-radius: 1.6vh; padding: 1vh 0; box-shadow: 0 0 4vh rgba(0,0,0,.6);
+          scrollbar-width: none; }
+  #menu::-webkit-scrollbar { display: none; }
+  #menu .row { display: flex; align-items: center; height: 3.9vh; padding: 0 1.6vw; font-size: 2.3vh; cursor: pointer; }
+  #menu .row.sel { background: rgba(120,140,255,.32); border-radius: .8vh; margin: 0 .6vw; padding: 0 1vw; }
+  #menu .head { font-size: 1.7vh; letter-spacing: .15em; opacity: .55; padding: 1.2vh 1.6vw .4vh; }
+  #menu .label { flex: 1; }
+  #menu .value { opacity: .85; }
+  #menu .value:before { content: '\2039  '; opacity: .5; } #menu .value:after { content: '  \203A'; opacity: .5; }
+  #menu .box { width: 2.8vh; text-align: center; margin-right: 1vw; }
+  #menu .now { font-size: 1.8vh; opacity: .7; margin-left: 1vw; }
+  #menu .swatch { display: inline-block; width: 4.5vh; height: 1.6vh; border-radius: .5vh; margin-right: .8vw; vertical-align: middle; }
+  #menu .hint { font-size: 1.6vh; opacity: .5; padding: .9vh 1.6vw 0; line-height: 1.45; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -29,6 +44,7 @@
   <h1>Music Visualizer</h1>
   <p>Press <b>OK</b> on the remote (or tap) to start</p>
   <p style="font-size:22px;opacity:.6">OK or Play: pause / play &nbsp;·&nbsp; Left / Right: previous / next song<br>
+     Up: menu (visualizers, colors, auto-cycle) &nbsp;·&nbsp; Down: next visualizer<br>
      any other key: show or hide status &nbsp;·&nbsp; on a phone, tap for buttons</p>
 </div>
 <div id="status">Connecting…</div>
@@ -38,7 +54,9 @@
   <button data-action="playpause" aria-label="Play or pause">&#9199;</button>
   <button data-action="next" aria-label="Next">&#9197;</button>
   <button data-action="status" aria-label="Status" style="font-size:30px">i</button>
+  <button data-action="menu" aria-label="Menu" style="font-size:34px">&#9776;</button>
 </div>
+<div id="menu" class="hidden"></div>
 
 <script>
 // The PC draws the visualizer and streams it as an ordinary video with the music in it (H.264 + AAC,
@@ -157,6 +175,7 @@
       if (typeof e.data !== 'string') return;
       var m = JSON.parse(e.data);
       if (m.type === 'nowPlaying') toast(m.title, m.artist, 5);
+      else if (m.type === 'state') onState(m);
     };
     cws.onclose = function () { controlConnected = false; setTimeout(connectControl, 2000); };
     cws.onerror = function () { };
@@ -165,7 +184,8 @@
   function send(action) {
     if (!cws || cws.readyState !== 1) { toast('Not connected to the PC', '', 2); return; }
     cws.send(JSON.stringify({ type: 'control', action: action }));
-    toast(action === 'playpause' ? 'Play / pause' : action === 'next' ? 'Next song' : 'Previous song', '', 1.2);
+    if (action === 'playpause' || action === 'next' || action === 'prev')
+      toast(action === 'playpause' ? 'Play / pause' : action === 'next' ? 'Next song' : 'Previous song', '', 1.2);
   }
 
   function toast(title, sub, seconds) {
@@ -212,6 +232,117 @@
     if (!statusPinned && statusHideAt && performance.now() > statusHideAt && videoConnected) statusEl.classList.add('hidden');
   }, 500);
 
+  // ---------------------------------------------------------------- the menu: what the TV shows (kept by the bridge)
+
+  var menuEl = document.getElementById('menu');
+  var state = null, menuOpen = false, sel = 0, rows = [], menuTimer = 0;
+  var CYCLE_LABELS = { off: 'Off', '2': 'Every 2 min', '5': 'Every 5 min', '10': 'Every 10 min', song: 'Each new song' };
+
+  function onState(m) {
+    var changed = state && state.current !== m.current;
+    var first = !state;
+    state = m;
+    if (first && location.hash === '#menu' && !menuOpen) openMenu();   // address ending in #menu: open it (handy for checking the layout)
+    if (changed && !menuOpen) toast(m.current, '', 2);
+    if (menuOpen) renderMenu();
+  }
+
+  function buildRows() {
+    rows = [{ kind: 'done', label: 'Done' },
+            { kind: 'head', label: 'LOOK' },
+            { kind: 'palette', label: 'Colors' },
+            { kind: 'cycle', label: 'Auto-cycle' },
+            { kind: 'shuffle', label: 'Shuffle' },
+            { kind: 'head', label: 'VISUALIZERS (OK: on / off)' }];
+    state.visualizers.forEach(function (v) { rows.push({ kind: 'vis', label: v.name, v: v }); });
+  }
+
+  function renderMenu() {
+    if (!state) { menuEl.innerHTML = '<div class="row">Connecting…</div>'; return; }
+    buildRows();
+    if (sel >= rows.length) sel = rows.length - 1;
+    var html = '';
+    rows.forEach(function (r, i) {
+      if (r.kind === 'head') { html += '<div class="head">' + r.label + '</div>'; return; }
+      var right = '';
+      if (r.kind === 'palette') {
+        var pal = state.palettes.filter(function (p) { return p.name === state.palette; })[0];
+        var grad = pal ? 'linear-gradient(90deg,' + pal.colors.join(',') + ')' : '#888';
+        right = '<span class="value"><span class="swatch" style="background:' + grad + '"></span>' + state.palette + '</span>';
+      } else if (r.kind === 'cycle') right = '<span class="value">' + (CYCLE_LABELS[state.cycle] || state.cycle) + '</span>';
+      else if (r.kind === 'shuffle') right = '<span class="value">' + (state.shuffle ? 'On' : 'Off') + '</span>';
+      var box = r.kind === 'vis' ? '<span class="box">' + (r.v.enabled ? '&#9745;' : '&#9744;') + '</span>' : '';
+      var now = r.kind === 'vis' && r.v.name === state.current ? '<span class="now">showing</span>' : '';
+      html += '<div class="row' + (i === sel ? ' sel' : '') + '" data-i="' + i + '">' + box +
+              '<span class="label">' + r.label + '</span>' + now + right + '</div>';
+    });
+    html += '<div class="hint">Up / Down: move &nbsp;·&nbsp; OK: choose &nbsp;·&nbsp; Left / Right: change<br>' +
+            'Ticked visualizers are the ones Down and auto-cycle step through.</div>';
+    menuEl.innerHTML = html;
+    var cur = menuEl.querySelector('.sel');
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+  }
+
+  function openMenu() {
+    menuOpen = true;
+    sel = 0;
+    menuEl.classList.remove('hidden');
+    renderMenu();
+    poke();
+  }
+
+  function closeMenu() {
+    menuOpen = false;
+    menuEl.classList.add('hidden');
+    clearTimeout(menuTimer);
+  }
+
+  /** Closes the menu after 30 s without a key press. */
+  function poke() {
+    clearTimeout(menuTimer);
+    menuTimer = setTimeout(closeMenu, 30000);
+  }
+
+  function moveSel(d) {
+    var i = sel;
+    do { i += d; } while (i >= 0 && i < rows.length && rows[i].kind === 'head');
+    if (i >= 0 && i < rows.length) sel = i;
+    renderMenu();
+  }
+
+  function act(row, dir) {   // dir: 0 = OK, -1 / +1 = Left / Right
+    if (!row) return;
+    if (row.kind === 'done') { if (!dir) closeMenu(); return; }
+    if (row.kind === 'palette') send('palette-step:' + (dir < 0 ? -1 : 1));
+    else if (row.kind === 'cycle') send('cycle-step:' + (dir < 0 ? -1 : 1));
+    else if (row.kind === 'shuffle') send('shuffle:toggle');
+    else if (row.kind === 'vis') send(dir ? 'show:' + row.v.name : 'toggle:' + row.v.name);
+  }
+
+  var BACK = [10009, 8, 27, 461];   // Samsung Return, Backspace, Escape, LG/other Back
+
+  function menuKey(k) {
+    poke();
+    if (k === 38) moveSel(-1);
+    else if (k === 40) moveSel(1);
+    else if (k === 37 || k === 39) act(rows[sel], k === 37 ? -1 : 1);
+    else if (PLAY_PAUSE.indexOf(k) >= 0) act(rows[sel], 0);
+    else if (BACK.indexOf(k) >= 0) closeMenu();
+    else return false;
+    return true;
+  }
+
+  menuEl.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var el = e.target;
+    while (el && el !== menuEl && !el.getAttribute('data-i')) el = el.parentNode;
+    if (!el || el === menuEl) return;
+    sel = +el.getAttribute('data-i');
+    act(rows[sel], 0);
+    renderMenu();
+    poke();
+  });
+
   // ---------------------------------------------------------------- input
 
   // Key codes: browsers, Samsung TVs (Tizen) and Fire TV / Android remotes each use their own for media keys.
@@ -223,18 +354,24 @@
     var k = e.keyCode;
     if (!started) { start(); e.preventDefault(); return; }
     if (video.muted) { video.muted = false; }
-    if (PLAY_PAUSE.indexOf(k) >= 0) send('playpause');
+    if (menuOpen) { if (menuKey(k)) e.preventDefault(); return; }
+    if (k === 38) openMenu();                                    // Up: the menu
+    else if (k === 40) send('next-vis');                         // Down: next visualizer
+    else if (PLAY_PAUSE.indexOf(k) >= 0) send('playpause');
     else if (NEXT.indexOf(k) >= 0) send('next');
     else if (PREV.indexOf(k) >= 0) send('prev');
     else { toggleStatus(); return; }
     e.preventDefault();
   });
   startEl.addEventListener('click', function (e) { e.stopPropagation(); start(); });
+  if (location.hash === '#menu') start();
   document.addEventListener('click', function () { if (started) { video.muted = false; showControls(); } });
   controlsEl.addEventListener('click', function (e) {
     e.stopPropagation();
     var a = e.target && e.target.getAttribute && e.target.getAttribute('data-action');
-    if (a === 'status') toggleStatus(); else if (a) send(a);
+    if (a === 'status') toggleStatus();
+    else if (a === 'menu') { if (menuOpen) closeMenu(); else openMenu(); }
+    else if (a) send(a);
     showControls();
   });
 })();
