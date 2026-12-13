@@ -9,7 +9,29 @@ using System.Net.WebSockets;
 using MusicVisualizer.TvBridge;
 using MusicVisualizer.Visuals;
 
-const int Port = 8765;
+// Options: --visualizer <name> (default Rain), --palette <name> (default Sunset), --quality tv|high, --port <n>.
+string? Arg(string name)
+{
+    int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+    return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+}
+int Port = int.TryParse(Arg("--port"), out int port) ? port : 8765;
+
+var allVisualizers = VisualizerCatalog.CreateAll();
+string visName = Arg("--visualizer") ?? "Rain";
+var visualizer = allVisualizers.FirstOrDefault(v => v.Name.Equals(visName, StringComparison.OrdinalIgnoreCase));
+if (visualizer == null)
+{
+    Console.WriteLine($"Unknown visualizer '{visName}'. Choose one of: {string.Join(", ", allVisualizers.Select(v => v.Name))}");
+    return;
+}
+string palName = Arg("--palette") ?? "Sunset";
+var palette = Palette.All.FirstOrDefault(p => p.Name.Equals(palName, StringComparison.OrdinalIgnoreCase));
+if (palette == null)
+{
+    Console.WriteLine($"Unknown palette '{palName}'. Choose one of: {string.Join(", ", Palette.All.Select(p => p.Name))}");
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -26,10 +48,10 @@ var media = new MediaControl();
 media.NowPlayingChanged += json => hub.BroadcastText(json);
 hub.CommandReceived += action => _ = media.RunAsync(action);
 
-// Video mode: the bridge draws one of the app's visualizers and streams it (proof of concept: Rain, Sunset).
+// Video mode: the bridge draws one of the app's visualizers and streams it.
 var videoHub = new ClientHub(capacity: 150, dropOldest: false, what: "Video viewer");
 var quality = VideoQuality.FromArgs(args);
-using var video = new VideoStreamer(videoHub, audio, new RainVisualizer(), Palette.All.First(p => p.Name == "Sunset"), quality);
+using var video = new VideoStreamer(videoHub, audio, visualizer, palette, quality);
 
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
@@ -67,6 +89,7 @@ await media.StartAsync();
 Console.WriteLine();
 Console.WriteLine("Music Visualizer TV bridge (proof of concept)");
 Console.WriteLine($"Capturing: {audio.DeviceName}  ({audio.FormatText})");
+Console.WriteLine($"Showing: {visualizer.Name}, {palette.Name} colors   (change with --visualizer <name> --palette <name>)");
 Console.WriteLine();
 Console.WriteLine("On the TV, open the web browser and go to:");
 foreach (var ip in LanAddresses())

@@ -24,7 +24,7 @@ The bridge's console shows how many TVs are connected, the sound level it hears,
 ## The app's own visualizers, streamed as video
 
 This is what the plain address shows. The bridge draws the visualizer on the PC with the app's own
-code (for now always **Rain**, Sunset palette) and streams it as an ordinary video with the music in it
+code (Rain with the Sunset palette unless you choose otherwise) and streams it as an ordinary video with the music in it
 (1080p30 H.264 + AAC, encoded with FFmpeg); the TV's own video player keeps sound and picture together. Needs FFmpeg (`winget install Gyan.FFmpeg`); the
 NVIDIA encoder is used when there is one, so it's light on the PC. Drawing starts when the first TV asks for
 the video.
@@ -35,6 +35,14 @@ phone (Samsung's browser was choppy at full quality). For sharper 1080p on a dev
 ```
 dotnet run -c Release --project src/MusicVisualizer.TvBridge -- --quality high
 ```
+
+Pick what it shows with `--visualizer` and `--palette` (names as in the app), for example:
+
+```
+dotnet run -c Release --project src/MusicVisualizer.TvBridge -- --visualizer Seasons --palette Aurora
+```
+
+`--port <n>` runs it on another port (8765 by default), e.g. to test a second copy alongside.
 
 | Quality | Picture | Bitrate | Pieces | Delay held on the TV |
 | --- | --- | --- | --- | --- |
