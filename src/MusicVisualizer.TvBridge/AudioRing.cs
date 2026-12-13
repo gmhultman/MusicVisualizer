@@ -11,6 +11,11 @@ public sealed class AudioRing
     private readonly short[] _buf;
     private readonly int _keepMax, _keepAfterTrim, _prime;
     private bool _primed;
+
+    /// <summary>Times it ran dry while sound was flowing (silence padded in), and times it overflowed (sound skipped).</summary>
+    public int Underruns => _underruns;
+    public int Trims => _trims;
+    private int _underruns, _trims;
     private int _start, _count; // in samples (2 per stereo frame)
     private readonly object _lock = new();
 
@@ -36,6 +41,7 @@ public sealed class AudioRing
             if (_count > _keepMax)
             {
                 int drop = (_count - _keepAfterTrim) & ~1; // whole stereo frames
+                _trims++;
                 _start = (_start + drop) % _buf.Length;
                 _count -= drop;
             }
@@ -56,7 +62,11 @@ public sealed class AudioRing
                 _primed = true;
             }
             int n = Math.Min(dest.Length, _count);
-            if (n < dest.Length) _primed = false; // ran dry (the music stopped)
+            if (n < dest.Length)
+            {
+                _primed = false; // ran dry
+                if (n > 0) _underruns++; // mid-stream (n == 0 is just the music having stopped)
+            }
             for (int i = 0; i < n; i++) dest[i] = _buf[(_start + i) % _buf.Length];
             _start = (_start + n) % _buf.Length;
             _count -= n;

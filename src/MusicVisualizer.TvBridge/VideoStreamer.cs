@@ -21,7 +21,11 @@ namespace MusicVisualizer.TvBridge;
 /// </summary>
 public sealed class VideoStreamer : IDisposable
 {
-    public const int Width = 1920, Height = 1080, Fps = 30;
+    public const int Fps = 30;
+
+    private readonly VideoQuality _quality;
+    private int Width => _quality.Width;
+    private int Height => _quality.Height;
 
     private readonly ClientHub _hub;
     private readonly LoopbackStreamer _audio;
@@ -37,9 +41,10 @@ public sealed class VideoStreamer : IDisposable
     private Thread? _renderThread;
     private volatile bool _stopping;
 
-    public VideoStreamer(ClientHub hub, LoopbackStreamer audio, IVisualizer visualizer, Palette palette)
+    public VideoStreamer(ClientHub hub, LoopbackStreamer audio, IVisualizer visualizer, Palette palette, VideoQuality quality)
     {
         _hub = hub;
+        _quality = quality;
         _audio = audio;
         _visualizer = visualizer;
         _palette = palette;
@@ -53,6 +58,9 @@ public sealed class VideoStreamer : IDisposable
 
     public string EncoderName { get; private set; } = "";
 
+    /// <summary>Times the soundtrack ran dry mid-stream (silence inserted) and was trimmed (sound skipped).</summary>
+    public (int Underruns, int Trims) SoundGlitches => _ring is { } r ? (r.Underruns, r.Trims) : (0, 0);
+
     /// <summary>The stream's init segment (ftyp + moov): every new viewer gets it first.</summary>
     public Task<byte[]> InitSegment => _init.Task;
 
@@ -64,6 +72,8 @@ public sealed class VideoStreamer : IDisposable
         startMs = StartMs,
         fps = Fps,
         visualizer = _visualizer.Name,
+        quality = _quality.Name,
+        bufferSec = _quality.BufferSec, // how far behind the newest video the page should play
     });
 
     /// <summary>Starts drawing and encoding, the first time a TV asks for video.</summary>
@@ -104,21 +114,25 @@ public sealed class VideoStreamer : IDisposable
             new Thread(ReadOutput) { IsBackground = true, Name = "fMP4 reader" }.Start();
             _renderThread = new Thread(RenderLoop) { IsBackground = true, Name = "Video render", Priority = ThreadPriority.AboveNormal };
             _renderThread.Start();
-            Console.WriteLine($"\n  Video: {_visualizer.Name}, {Width}x{Height} @ {Fps} fps, encoder {EncoderName}");
+            Console.WriteLine($"\n  Video: {_visualizer.Name}, {Width}x{Height} @ {Fps} fps, {_quality.BitrateMbps} Mbps, " +
+                              $"{_quality.FragmentMs} ms pieces ({_quality.Name} quality), encoder {EncoderName}");
         }
     }
 
-    private static string FfmpegArgs(bool nvenc, int sampleRate, string pipeName)
+    private string FfmpegArgs(bool nvenc, int sampleRate, string pipeName)
     {
+        int mbps = _quality.BitrateMbps;
         string input = $"-hide_banner -loglevel error " +
                        $"-f rawvideo -pix_fmt bgra -s {Width}x{Height} -framerate {Fps} -i pipe:0 " +
                        $@"-f s16le -ar {sampleRate} -ac 2 -i \\.\pipe\{pipeName} " +
                        "-map 0:v -map 1:a -c:a aac -b:a 192k -ar 48000 ";
         string encode = nvenc
-            ? "-c:v h264_nvenc -preset p4 -tune ll -rc cbr -b:v 10M -maxrate 10M -bufsize 5M -bf 0 -profile:v high "
-            : "-c:v libx264 -preset veryfast -tune zerolatency -b:v 8M -maxrate 8M -bufsize 4M -profile:v high ";
-        // A keyframe every second; fragments every 200 ms (and at each keyframe) keep the delay short.
-        string output = $"-g {Fps} -pix_fmt yuv420p -f mp4 -movflags empty_moov+default_base_moof+frag_keyframe -frag_duration 200000 pipe:1";
+            ? $"-c:v h264_nvenc -preset p4 -tune ll -rc cbr -b:v {mbps}M -maxrate {mbps}M -bufsize {mbps * 500}k -bf 0 -profile:v high "
+            : $"-c:v libx264 -preset veryfast -tune zerolatency -b:v {mbps}M -maxrate {mbps}M -bufsize {mbps * 500}k -profile:v high ";
+        // A keyframe every second; a fragment at each keyframe and every FragmentMs. Short pieces keep the delay
+        // short; longer ones are easier on weak TV players.
+        string output = $"-g {Fps} -pix_fmt yuv420p -f mp4 -movflags empty_moov+default_base_moof+frag_keyframe " +
+                        $"-frag_duration {_quality.FragmentMs * 1000} pipe:1";
         return input + encode + output;
     }
 
@@ -143,6 +157,8 @@ public sealed class VideoStreamer : IDisposable
         double periodMs = 1000.0 / Fps;
 
         int soundPerFrame = _sampleRate / Fps; // 1600 at 48 kHz, 1470 at 44.1 kHz
+        // Windows sleeps in ~15 ms steps by default, which sends frames out in bursts; ask for 1 ms steps.
+        timeBeginPeriod(1);
         StartMs = BridgeClock.Ms;
         long frame = 0;
         try
@@ -151,8 +167,7 @@ public sealed class VideoStreamer : IDisposable
             {
                 // Hold a steady frame rate tied to the clock, so video time stays matched to the audio's.
                 double due = StartMs + frame * periodMs;
-                double wait = due - BridgeClock.Ms;
-                if (wait > 1) Thread.Sleep((int)wait);
+                while (due - BridgeClock.Ms > 1.5) Thread.Sleep(1);
                 bool behind = BridgeClock.Ms - due > periodMs * 2;
 
                 if (!behind || frame == 0)
@@ -169,7 +184,7 @@ public sealed class VideoStreamer : IDisposable
                     g.Restore();
                     g.Restore();
 
-                    // Composite like the app: background, glow (below or above), the scene, scaled to 1080p.
+                    // Composite like the app: background, glow (below or above), the scene, scaled to the output size.
                     using var main = surface.Snapshot();
                     using var glowImg = glow.Snapshot();
                     var oc = output.Canvas;
@@ -193,7 +208,11 @@ public sealed class VideoStreamer : IDisposable
             }
         }
         catch (IOException) { /* ffmpeg exited */ }
+        finally { timeEndPeriod(1); }
     }
+
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint period);
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint period);
 
     /// <summary>Waits for FFmpeg to open the soundtrack pipe, then writes the sound queued frame by frame.</summary>
     private void WriteSound()
@@ -331,5 +350,23 @@ public sealed class VideoStreamer : IDisposable
         try { _ffmpeg?.StandardInput.Close(); } catch { }
         try { if (_ffmpeg is { HasExited: false }) _ffmpeg.Kill(); } catch { }
         _ffmpeg?.Dispose();
+    }
+}
+
+/// <summary>
+/// How the video is encoded. "high" is sharpest with the shortest delay; "tv" is gentler for weak TV players
+/// (Samsung's browser struggled with "high"): 720p, a lower bitrate, one-second pieces and more buffering.
+/// </summary>
+public sealed record VideoQuality(string Name, int Width, int Height, int BitrateMbps, int FragmentMs, double BufferSec)
+{
+    public static readonly VideoQuality High = new("high", 1920, 1080, 10, 200, 0.4);
+    public static readonly VideoQuality Tv = new("tv", 1280, 720, 4, 1000, 1.5);
+
+    /// <summary>The quality named on the command line (<c>--quality tv</c>), or high.</summary>
+    public static VideoQuality FromArgs(string[] args)
+    {
+        int i = Array.FindIndex(args, a => a.Equals("--quality", StringComparison.OrdinalIgnoreCase));
+        string? name = i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        return string.Equals(name, "tv", StringComparison.OrdinalIgnoreCase) ? Tv : High;
     }
 }

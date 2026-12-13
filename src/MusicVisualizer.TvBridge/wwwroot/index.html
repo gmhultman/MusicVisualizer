@@ -131,16 +131,19 @@
 
   video.addEventListener('waiting', function () { stalls++; });
 
-  // Keep playback near the newest video, so the delay stays short; start playing once there's something to play.
+  // Play a little behind the newest video (bufferSec, from the bridge: more for the gentler "tv" quality), so
+  // brief Wi-Fi or decoder hiccups don't interrupt the sound. Jump ahead only when far behind: every jump is a
+  // small glitch in the sound.
   setInterval(function () {
     if (!video.buffered.length) return;
+    var hold = (vhello && vhello.bufferSec) || 0.4;
     var end = video.buffered.end(video.buffered.length - 1);
     if (video.paused || video.currentTime < video.buffered.start(0)) {
-      if (end - video.buffered.start(0) < 0.4) return;               // wait for a little buffer first
-      video.currentTime = Math.max(video.buffered.start(0), end - 0.4);
+      if (end - video.buffered.start(0) < hold) return;              // build up the buffer first
+      video.currentTime = Math.max(video.buffered.start(0), end - hold);
       var p = video.play(); if (p && p.catch) p.catch(function () { });
-    } else if (end - video.currentTime > 2.0) {
-      video.currentTime = end - 0.4; seeks++;                         // fell well behind: catch up
+    } else if (end - video.currentTime > hold + 3) {
+      video.currentTime = end - hold; seeks++;                        // fell well behind: catch up
     }
     trimBuffer(false);
   }, 500);
@@ -201,7 +204,7 @@
     else if (video.paused || video.readyState < 2) lines.push('Starting the video…');
     else {
       var behind = video.buffered.length ? video.buffered.end(video.buffered.length - 1) - video.currentTime : 0;
-      lines.push((vhello ? vhello.visualizer : 'Video') + ' — ' + Math.round(vkbps) + ' kbps, ' + Math.round(behind * 1000) + ' ms buffered');
+      lines.push((vhello ? vhello.visualizer + ' (' + vhello.quality + ' quality)' : 'Video') + ' — ' + Math.round(vkbps) + ' kbps, ' + Math.round(behind * 1000) + ' ms buffered');
       lines.push('stalls ' + stalls + '   catch-ups ' + seeks + (video.muted ? '   (muted: press OK)' : ''));
     }
     if (!controlConnected) lines.push('Remote control: not connected');

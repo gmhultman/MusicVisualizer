@@ -28,7 +28,8 @@ hub.CommandReceived += action => _ = media.RunAsync(action);
 
 // Video mode: the bridge draws one of the app's visualizers and streams it (proof of concept: Rain, Sunset).
 var videoHub = new ClientHub(capacity: 150, dropOldest: false, what: "Video viewer");
-using var video = new VideoStreamer(videoHub, audio, new RainVisualizer(), Palette.All.First(p => p.Name == "Sunset"));
+var quality = VideoQuality.FromArgs(args);
+using var video = new VideoStreamer(videoHub, audio, new RainVisualizer(), Palette.All.First(p => p.Name == "Sunset"), quality);
 
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
@@ -74,6 +75,9 @@ foreach (var ip in LanAddresses())
     Console.WriteLine($"    (simple bars drawn by the TV instead: http://{ip}:{Port}/bars.html)");
 }
 Console.WriteLine();
+Console.WriteLine(quality == VideoQuality.Tv
+    ? "Video quality: tv (720p, gentler for TV browsers). Default is high: run without --quality tv."
+    : "Video quality: high (1080p). If a TV plays it choppily, restart with: dotnet run -c Release --project src/MusicVisualizer.TvBridge -- --quality tv");
 Console.WriteLine("If Windows asks about the firewall, allow it on private networks. Ctrl+C to stop.");
 Console.WriteLine();
 FirewallCheck.Report(Port);
@@ -88,7 +92,9 @@ try
         await Task.Delay(1000, cts.Token);
         double db = audio.TakePeakDb();
         string level = db <= -90 ? "silent" : $"{db,5:0} dB";
-        Console.Write($"\r  TV clients: {hub.Count}   level: {level,-8}   sent: {audio.KbpsLastSecond(),5:0} kbps      ");
+        var (gaps, skips) = video.SoundGlitches;
+        Console.Write($"\r  TV clients: {hub.Count}   video viewers: {videoHub.Count}   level: {level,-8}   " +
+                      $"sent: {audio.KbpsLastSecond(),5:0} kbps   soundtrack gaps: {gaps}  skips: {skips}      ");
     }
 }
 catch (OperationCanceledException) { }
