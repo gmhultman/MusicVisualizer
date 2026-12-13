@@ -144,7 +144,11 @@ public sealed class VideoStreamer : IDisposable
         engine.Start();
         var vis = _visualizer;
         float rs = vis.RenderScale;
-        int w = (int)MathF.Round(Width * rs), h = (int)MathF.Round(Height * rs);
+        // Always draw at 1080p, then scale to the stream's size (720p for "tv"). Some scenes move things in
+        // whole-pixel steps to save CPU (Seasons' swaying trees); drawn at 720p those steps are big enough to
+        // look jerky, drawn larger and shrunk they blend smoothly. Everything comes out a little sharper too.
+        const int DrawWidth = 1920, DrawHeight = 1080;
+        int w = (int)MathF.Round(Math.Max(Width, DrawWidth) * rs), h = (int)MathF.Round(Math.Max(Height, DrawHeight) * rs);
         int gw = (w + 3) / 4, gh = (h + 3) / 4;
         using var surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var glow = SKSurface.Create(new SKImageInfo(gw, gh, SKColorType.Bgra8888, SKAlphaType.Premul));
