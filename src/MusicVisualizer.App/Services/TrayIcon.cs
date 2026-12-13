@@ -83,6 +83,18 @@ public sealed class TrayIcon : IDisposable
         menu.Items.Add(layout);
 
         menu.Items.Add(new ToolStripMenuItem("Glow", null, (_, _) => _app.ToggleGlow()) { Checked = s.Glow });
+        menu.Items.Add(new ToolStripSeparator());
+
+        // Stream to TV, and while it's on, the address to open on the TV.
+        menu.Items.Add(new ToolStripMenuItem("Stream to TV", null, (_, _) => _app.ToggleTvStream()) { Checked = _app.TvStreaming });
+        if (_app.TvStreaming && _app.Tv is { } tv)
+        {
+            foreach (var address in tv.Addresses.Take(2))
+                menu.Items.Add(new ToolStripMenuItem($"    {address}") { Enabled = false });
+            if (tv.Viewers > 0)
+                menu.Items.Add(new ToolStripMenuItem(tv.Viewers == 1 ? "    1 TV watching" : $"    {tv.Viewers} TVs watching") { Enabled = false });
+        }
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Settings…", null, (_, _) => _app.OpenSettings()));
         menu.Items.Add(new ToolStripSeparator());
 

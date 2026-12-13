@@ -1,8 +1,10 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
 using MusicVisualizer.Audio;
 using MusicVisualizer.Services;
 using MusicVisualizer.Settings;
+using MusicVisualizer.TvStream;
 using MusicVisualizer.Visuals;
 
 namespace MusicVisualizer;
@@ -18,6 +20,8 @@ public partial class App : Application
     private GlobalHotkeys? _hotkeys;
     private ScreensaverBlocker? _screensaver;
     private SongChangeDetector? _songs;
+    private TvStreamService? _tv;
+    private string? _tvBusy; // e.g. "Downloading FFmpeg… 40%" while turning streaming on
     private AutoCycler? _cycler;
     private MainWindow? _window;
     private SettingsWindow? _settingsWindow;
@@ -84,6 +88,11 @@ public partial class App : Application
         _songs = new SongChangeDetector(Audio);
         _songs.SongChanged += OnSongChanged;
 
+        _tv = new TvStreamService(Settings, () => Palettes, () => Dispatcher.BeginInvoke(() => Settings.Save()));
+        _tv.StatusChanged += () => Dispatcher.BeginInvoke(() => TvStatusChanged?.Invoke());
+        _tv.OnAppSettingsChanged();
+        _songs.SongChanged += (title, artist) => _tv.OnSongChanged(title, artist);
+
         _tray = new TrayIcon(this);
 
         _hotkeys = new GlobalHotkeys();
@@ -102,6 +111,8 @@ public partial class App : Application
 
         Updater.UpdateReady += version => _tray?.ShowMessage($"Version {version} is ready. Restart to update from the tray menu.");
         _ = CheckForUpdatesLaterAsync();
+
+        if (Settings.Tv.Streaming) Dispatcher.BeginInvoke(AskToKeepStreaming, DispatcherPriority.ApplicationIdle);
     }
 
     /// <summary>Waits a little after startup so the update check never slows down launching.</summary>
@@ -290,6 +301,7 @@ public partial class App : Application
         if (Settings.IdleModeEnabled && !_idleWasEnabled) _idleWatcher?.ResetBaseline();
         _idleWasEnabled = Settings.IdleModeEnabled;
         Settings.Save();
+        _tv?.OnAppSettingsChanged();
         SettingsChanged?.Invoke();
     }
 
@@ -395,6 +407,142 @@ public partial class App : Application
         if (window == _window) Quit();
     }
 
+    // ---------------------------------------------------------------- stream to TV
+
+    /// <summary>Streaming's status changed: viewers, errors, downloading. Raised on the UI thread.</summary>
+    public event Action? TvStatusChanged;
+
+    public bool TvStreaming => _tv?.IsRunning == true;
+
+    /// <summary>The TV stream, for the tray menu and Settings page.</summary>
+    internal TvStreamService? Tv => _tv;
+
+    /// <summary>One line describing streaming: off, downloading FFmpeg, the address to open, problems.</summary>
+    public string TvStatusText
+    {
+        get
+        {
+            if (_tvBusy != null) return _tvBusy;
+            if (_tv == null || !_tv.IsRunning) return _tv?.LastError ?? "Off.";
+            var address = _tv.Addresses.FirstOrDefault() ?? $"http://<this PC's address>:{Settings.Tv.Port}";
+            string watching = _tv.Viewers switch { 0 => "No TV is watching yet.", 1 => "1 TV is watching.", var n => $"{n} TVs are watching." };
+            string error = _tv.LastError is { } e ? $"  {e}" : "";
+            return $"Open {address} in the TV's web browser. {watching} Encoder: {_tv.EncoderLabel}.{error}";
+        }
+    }
+
+    public void ToggleTvStream() => SetTvStreaming(!TvStreaming);
+
+    /// <summary>Turns streaming on (downloading FFmpeg first if needed, after asking) or off. One change at a time:
+    /// clicks while one is under way (or its question is open) are ignored.</summary>
+    public async void SetTvStreaming(bool on)
+    {
+        if (_tv == null || _tvBusy != null || on == TvStreaming) return;
+        SetTvBusy(on ? "Starting…" : "Stopping…");
+        try
+        {
+            if (on) await StartTvAsync();
+            else await StopTvAsync();
+        }
+        finally { SetTvBusy(null); }
+    }
+
+    /// <summary>Restarts streaming if it's on (after the quality changed); TVs reconnect by themselves.</summary>
+    public async void RestartTvStream()
+    {
+        if (_tv == null || !TvStreaming || _tvBusy != null) return;
+        SetTvBusy("Restarting…");
+        try
+        {
+            await _tv.StopAsync();
+            await StartTvAsync();
+        }
+        finally { SetTvBusy(null); }
+    }
+
+    /// <summary>Starts streaming; on failure, says why and leaves everything off. Call with the busy flag set.</summary>
+    private async Task StartTvAsync()
+    {
+        try
+        {
+            string? ffmpeg = Ffmpeg.Find();
+            if (ffmpeg == null)
+            {
+                var answer = MessageBox.Show(
+                    "Streaming to a TV needs FFmpeg, a free video encoder (about " + Ffmpeg.DownloadMegabytes + " MB).\n\n" +
+                    "Download it now? It's the official build, checked before use, and kept in Music Visualizer's own folder.",
+                    "Stream to TV", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (answer != MessageBoxResult.Yes) { TvStreamEnded(); return; }
+                ffmpeg = await DownloadFfmpegAsync();
+            }
+            SetTvBusy("Starting…");
+            await _tv!.StartAsync(ffmpeg);
+            if (_songs?.CurrentTitle is { } title) _tv.SetNowPlaying(title, _songs.CurrentArtist);
+            if (_screensaver != null) _screensaver.KeepSystemAwake = true;
+            Settings.Tv.Streaming = true;
+            Settings.Save();
+            var address = _tv.Addresses.FirstOrDefault();
+            _tray?.ShowMessage(address != null
+                ? $"Streaming to TV. Open {address} in the TV's web browser."
+                : "Streaming to TV, but this PC doesn't seem to be on a network the TV can reach.");
+            RaiseNotice("Streaming to TV");
+        }
+        catch (Exception ex)
+        {
+            TvStreamEnded();
+            MessageBox.Show($"Couldn't start streaming to the TV.\n\n{ex.Message}", "Stream to TV", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task StopTvAsync()
+    {
+        await _tv!.StopAsync();
+        TvStreamEnded();
+        RaiseNotice("Stopped streaming to TV");
+    }
+
+    /// <summary>Streaming is off: let the PC sleep again, and don't offer to carry on next time.</summary>
+    private void TvStreamEnded()
+    {
+        if (_screensaver != null) _screensaver.KeepSystemAwake = false;
+        if (Settings.Tv.Streaming)
+        {
+            Settings.Tv.Streaming = false;
+            Settings.Save();
+        }
+    }
+
+    private async Task<string> DownloadFfmpegAsync()
+    {
+        SetTvBusy("Downloading FFmpeg…");
+        var progress = new Progress<double>(p => SetTvBusy($"Downloading FFmpeg… {p:P0}"));
+        return await Ffmpeg.DownloadAsync(progress, CancellationToken.None);
+    }
+
+    private void SetTvBusy(string? text)
+    {
+        if (_tvBusy == text) return;
+        _tvBusy = text;
+        TvStatusChanged?.Invoke();
+    }
+
+    /// <summary>Streaming was on when the app last closed: ask whether to keep streaming.</summary>
+    private void AskToKeepStreaming()
+    {
+        if (_tvBusy != null || TvStreaming) return;
+        SetTvBusy("Waiting for an answer…");
+        MessageBoxResult answer;
+        try
+        {
+            answer = MessageBox.Show(
+            "Music Visualizer was streaming to your TV when it last closed. Keep streaming?",
+            "Stream to TV", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        }
+        finally { SetTvBusy(null); }
+        if (answer == MessageBoxResult.Yes) SetTvStreaming(true);
+        else TvStreamEnded();
+    }
+
     public void Quit()
     {
         _idle?.Exit();
@@ -408,6 +556,9 @@ public partial class App : Application
         _idle?.Exit();
         _settingsWindow?.Close();
         _idleWatcher?.Dispose();
+        // Stop streaming but keep Settings.Tv.Streaming, so the next start can offer to carry on. Off the UI
+        // thread: the web server's shutdown mustn't wait on this (blocked) thread.
+        if (_tv is { } tv) Task.Run(() => tv.StopAsync()).Wait(TimeSpan.FromSeconds(3));
         _cycler?.Dispose();
         _songs?.Dispose();
         _screensaver?.Dispose();

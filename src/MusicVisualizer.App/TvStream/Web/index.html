@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Visualizer — TV</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: Segoe UI, Roboto, Arial, sans-serif; color: #fff; }
+  video { position: fixed; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #start { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column;
+           align-items: center; justify-content: center; background: rgba(0,0,0,.82); text-align: center; cursor: pointer; }
+  #start h1 { font-size: 64px; font-weight: 600; margin: 0 0 18px; }
+  #start p { font-size: 30px; opacity: .8; margin: 6px; }
+  #status { position: fixed; left: 32px; bottom: 26px; font-size: 22px; line-height: 1.5; opacity: .85;
+            background: rgba(0,0,0,.55); padding: 10px 16px; border-radius: 10px; white-space: pre; }
+  #toast { position: fixed; top: 34px; left: 50%; transform: translateX(-50%); font-size: 30px; text-align: center;
+           background: rgba(0,0,0,.6); padding: 12px 26px; border-radius: 14px; max-width: 80%; transition: opacity .5s; }
+  #toast small { display: block; font-size: 22px; opacity: .75; margin-top: 4px; }
+  #controls { position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%); display: flex; gap: 22px; transition: opacity .4s; }
+  #controls button { width: 96px; height: 96px; border-radius: 50%; border: 0; font-size: 40px; color: #fff;
+                     background: rgba(255,255,255,.14); cursor: pointer; }
+  .faded { opacity: 0; pointer-events: none; }
+  /* The menu: sized in vh so it fits whatever size the TV browser reports. */
+  #menu { position: fixed; top: 4vh; right: 3vw; bottom: 4vh; width: 34vw; min-width: 300px; overflow-y: auto;
+          background: rgba(12,12,20,.92); border-radius: 1.6vh; padding: 1vh 0; box-shadow: 0 0 4vh rgba(0,0,0,.6);
+          scrollbar-width: none; }
+  #menu::-webkit-scrollbar { display: none; }
+  #menu .row { display: flex; align-items: center; height: 3.9vh; padding: 0 1.6vw; font-size: 2.3vh; cursor: pointer; }
+  #menu .row.sel { background: rgba(120,140,255,.32); border-radius: .8vh; margin: 0 .6vw; padding: 0 1vw; }
+  #menu .head { font-size: 1.7vh; letter-spacing: .15em; opacity: .55; padding: 1.2vh 1.6vw .4vh; }
+  #menu .label { flex: 1; }
+  #menu .value { opacity: .85; }
+  #menu .value:before { content: '\2039  '; opacity: .5; } #menu .value:after { content: '  \203A'; opacity: .5; }
+  #menu .box { width: 2.8vh; text-align: center; margin-right: 1vw; }
+  #menu .now { font-size: 1.8vh; opacity: .7; margin-left: 1vw; }
+  #menu .swatch { display: inline-block; width: 4.5vh; height: 1.6vh; border-radius: .5vh; margin-right: .8vw; vertical-align: middle; }
+  #menu .hint { font-size: 1.6vh; opacity: .5; padding: .9vh 1.6vw 0; line-height: 1.45; }
+  .hidden { display: none !important; }
+  /* The pointer (the TV browser's remote pointer, or a mouse) hides after a few still seconds. */
+  body.nocursor, body.nocursor * { cursor: none !important; }
+</style>
+</head>
+<body>
+<video id="v" playsinline></video>
+<div id="start">
+  <h1>Music Visualizer</h1>
+  <p>Press <b>OK</b> on the remote (or tap) to start</p>
+  <p style="font-size:22px;opacity:.6">OK or Play: pause / play &nbsp;·&nbsp; Left / Right: previous / next song<br>
+     Up: menu (visualizers, colors, auto-cycle) &nbsp;·&nbsp; Down: next visualizer<br>
+     any other key: show or hide status &nbsp;·&nbsp; on a phone, tap for buttons</p>
+</div>
+<div id="status">Connecting…</div>
+<div id="toast" class="faded"></div>
+<div id="controls" class="faded">
+  <button data-action="prev" aria-label="Previous">&#9198;</button>
+  <button data-action="playpause" aria-label="Play or pause">&#9199;</button>
+  <button data-action="next" aria-label="Next">&#9197;</button>
+  <button data-action="status" aria-label="Status" style="font-size:30px">i</button>
+  <button data-action="menu" aria-label="Menu" style="font-size:34px">&#9776;</button>
+</div>
+<div id="menu" class="hidden"></div>
+
+<script>
+// The PC draws the visualizer and streams it as an ordinary video with the music in it (H.264 + AAC,
+// fragmented MP4 over a WebSocket, played with Media Source Extensions). The TV's own video player keeps
+// sound and picture together. A second, small WebSocket carries the remote-control commands and song info.
+// Plain ES2017: older TV browsers.
+(function () {
+  'use strict';
+
+  var video = document.getElementById('v');
+  var startEl = document.getElementById('start');
+  var statusEl = document.getElementById('status');
+  var toastEl = document.getElementById('toast');
+  var controlsEl = document.getElementById('controls');
+
+  var started = false, cws = null, vws = null, controlConnected = false, videoConnected = false;
+  var vhello = null, ms = null, sb = null, queue = [];
+  var vbytes = 0, lastVbytes = 0, vkbps = 0, seeks = 0, stalls = 0, lastVideoAt = 0;
+  var statusHideAt = 0, statusPinned = false, toastTimer = 0, controlsTimer = 0;
+
+  // ---------------------------------------------------------------- start (a key press is needed before sound)
+
+  function start() {
+    if (started) return;
+    started = true;
+    startEl.classList.add('hidden');
+    video.muted = false;
+    var p = video.play(); if (p && p.catch) p.catch(function () { });   // unlock sound during the key press
+    var el = document.documentElement, fs = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (fs) { try { fs.call(el); } catch (e) { } }
+    showStatus(8);
+    connectVideo();
+    connectControl();
+  }
+
+  // ---------------------------------------------------------------- video (with the music in it)
+
+  function connectVideo() {
+    vws = new WebSocket('ws://' + location.host + '/video');
+    vws.binaryType = 'arraybuffer';
+    vws.onopen = function () { videoConnected = true; lastVideoAt = performance.now(); };
+    vws.onmessage = function (e) {
+      if (typeof e.data === 'string') { vhello = JSON.parse(e.data); setupMediaSource(); return; }
+      vbytes += e.data.byteLength;
+      lastVideoAt = performance.now();
+      queue.push(e.data);
+      pump();
+    };
+    vws.onclose = function () {
+      videoConnected = false;
+      teardown();
+      showStatus(0, true);
+      setTimeout(connectVideo, 2000);
+    };
+    vws.onerror = function () { };
+  }
+
+  function setupMediaSource() {
+    teardown();
+    if (!window.MediaSource || !MediaSource.isTypeSupported(vhello.mime)) {
+      toast('This browser can\'t play the video stream', vhello.mime, 10);
+      return;
+    }
+    ms = new MediaSource();
+    video.src = URL.createObjectURL(ms);
+    ms.addEventListener('sourceopen', function () {
+      sb = ms.addSourceBuffer(vhello.mime);
+      sb.addEventListener('updateend', pump);
+      pump();
+    });
+  }
+
+  function teardown() {
+    queue = [];
+    sb = null;
+    if (ms) { try { video.removeAttribute('src'); video.load(); } catch (e) { } }
+    ms = null;
+  }
+
+  function pump() {
+    if (!sb || sb.updating || queue.length === 0) return;
+    try { sb.appendBuffer(queue.shift()); }
+    catch (e) { trimBuffer(true); }
+  }
+
+  function trimBuffer(force) {
+    if (!sb || sb.updating || !video.buffered.length) return;
+    var start = video.buffered.start(0), now = video.currentTime;
+    if (force || now - start > 30) { try { sb.remove(0, Math.max(start + 0.1, now - 10)); } catch (e) { } }
+  }
+
+  video.addEventListener('waiting', function () { stalls++; });
+
+  // Play a little behind the newest video (bufferSec, from the bridge: more for the gentler "tv" quality), so
+  // brief Wi-Fi or decoder hiccups don't interrupt the sound. Jump ahead only when far behind: every jump is a
+  // small glitch in the sound.
+  setInterval(function () {
+    if (!video.buffered.length) return;
+    var hold = (vhello && vhello.bufferSec) || 0.4;
+    var end = video.buffered.end(video.buffered.length - 1);
+    if (video.paused || video.currentTime < video.buffered.start(0)) {
+      if (end - video.buffered.start(0) < hold) return;              // build up the buffer first
+      video.currentTime = Math.max(video.buffered.start(0), end - hold);
+      var p = video.play(); if (p && p.catch) p.catch(function () { });
+    } else if (end - video.currentTime > hold + 3) {
+      video.currentTime = end - hold; seeks++;                        // fell well behind: catch up
+    }
+    trimBuffer(false);
+  }, 500);
+
+  // Watchdog: connected but no video for 10 s (the PC's encoder stopped and the link didn't close): reconnect.
+  setInterval(function () {
+    if (videoConnected && vws && performance.now() - lastVideoAt > 10000) {
+      lastVideoAt = performance.now();
+      try { vws.close(); } catch (e) { }
+    }
+  }, 2000);
+
+  // ---------------------------------------------------------------- remote control and song info
+
+  function connectControl() {
+    cws = new WebSocket('ws://' + location.host + '/control');
+    cws.onopen = function () { controlConnected = true; };
+    cws.onmessage = function (e) {
+      if (typeof e.data !== 'string') return;
+      var m = JSON.parse(e.data);
+      if (m.type === 'nowPlaying') toast(m.title, m.artist, 5);
+      else if (m.type === 'state') onState(m);
+    };
+    cws.onclose = function () { controlConnected = false; setTimeout(connectControl, 2000); };
+    cws.onerror = function () { };
+  }
+
+  function send(action) {
+    if (!cws || cws.readyState !== 1) { toast('Not connected to the PC', '', 2); return; }
+    cws.send(JSON.stringify({ type: 'control', action: action }));
+    if (action === 'playpause' || action === 'next' || action === 'prev')
+      toast(action === 'playpause' ? 'Play / pause' : action === 'next' ? 'Next song' : 'Previous song', '', 1.2);
+  }
+
+  function toast(title, sub, seconds) {
+    toastEl.innerHTML = '';
+    toastEl.appendChild(document.createTextNode(title));
+    if (sub) { var sm = document.createElement('small'); sm.textContent = sub; toastEl.appendChild(sm); }
+    toastEl.classList.remove('faded');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.add('faded'); }, seconds * 1000);
+  }
+
+  function showControls() {
+    controlsEl.classList.remove('faded');
+    clearTimeout(controlsTimer);
+    controlsTimer = setTimeout(function () { controlsEl.classList.add('faded'); }, 4000);
+  }
+
+  // ---------------------------------------------------------------- status
+
+  function showStatus(seconds, pin) {
+    statusEl.classList.remove('hidden');
+    statusPinned = !!pin;
+    statusHideAt = seconds ? performance.now() + seconds * 1000 : 0;
+  }
+
+  function toggleStatus() {
+    if (statusEl.classList.contains('hidden')) showStatus(0, true);
+    else statusEl.classList.add('hidden');
+  }
+
+  setInterval(function () {
+    vkbps = (vbytes - lastVbytes) * 8 / 1000; lastVbytes = vbytes;
+    if (!started) return;
+    var lines = [];
+    if (!videoConnected) lines.push('Not connected — looking for the PC at ' + location.host + '…');
+    else if (video.paused || video.readyState < 2) lines.push('Starting the video…');
+    else {
+      var behind = video.buffered.length ? video.buffered.end(video.buffered.length - 1) - video.currentTime : 0;
+      lines.push((vhello ? vhello.visualizer + ' (' + vhello.quality + ' quality)' : 'Video') + ' — ' + Math.round(vkbps) + ' kbps, ' + Math.round(behind * 1000) + ' ms buffered');
+      lines.push('stalls ' + stalls + '   catch-ups ' + seeks + (video.muted ? '   (muted: press OK)' : ''));
+    }
+    if (!controlConnected) lines.push('Remote control: not connected');
+    statusEl.textContent = lines.join('\n');
+    if (!statusPinned && statusHideAt && performance.now() > statusHideAt && videoConnected) statusEl.classList.add('hidden');
+  }, 500);
+
+  // ---------------------------------------------------------------- the menu: what the TV shows (kept by the bridge)
+
+  var menuEl = document.getElementById('menu');
+  var state = null, menuOpen = false, sel = 0, rows = [], menuTimer = 0;
+  var CYCLE_LABELS = { off: 'Off', '2': 'Every 2 min', '5': 'Every 5 min', '10': 'Every 10 min', song: 'Each new song' };
+
+  function onState(m) {
+    var changed = state && state.current !== m.current;
+    var first = !state;
+    state = m;
+    if (first && location.hash === '#menu' && !menuOpen) openMenu();   // address ending in #menu: open it (handy for checking the layout)
+    if (changed && !menuOpen) toast(m.current, '', 2);
+    if (menuOpen) renderMenu();
+  }
+
+  function buildRows() {
+    rows = [{ kind: 'done', label: 'Done' },
+            { kind: 'head', label: 'LOOK' },
+            { kind: 'palette', label: 'Colors' },
+            { kind: 'cycle', label: 'Auto-cycle' },
+            { kind: 'shuffle', label: 'Shuffle' },
+            { kind: 'head', label: 'VISUALIZERS (OK: on / off)' }];
+    state.visualizers.forEach(function (v) { rows.push({ kind: 'vis', label: v.name, v: v }); });
+  }
+
+  function renderMenu() {
+    if (!state) { menuEl.innerHTML = '<div class="row">Connecting…</div>'; return; }
+    buildRows();
+    if (sel >= rows.length) sel = rows.length - 1;
+    var html = '';
+    rows.forEach(function (r, i) {
+      if (r.kind === 'head') { html += '<div class="head">' + r.label + '</div>'; return; }
+      var right = '';
+      if (r.kind === 'palette') {
+        var pal = state.palettes.filter(function (p) { return p.name === state.palette; })[0];
+        var grad = pal ? 'linear-gradient(90deg,' + pal.colors.join(',') + ')' : '#888';
+        right = '<span class="value"><span class="swatch" style="background:' + grad + '"></span>' + state.palette + '</span>';
+      } else if (r.kind === 'cycle') right = '<span class="value">' + (CYCLE_LABELS[state.cycle] || state.cycle) + '</span>';
+      else if (r.kind === 'shuffle') right = '<span class="value">' + (state.shuffle ? 'On' : 'Off') + '</span>';
+      var box = r.kind === 'vis' ? '<span class="box" data-box="1">' + (r.v.enabled ? '&#9745;' : '&#9744;') + '</span>' : '';
+      var now = r.kind === 'vis' && r.v.name === state.current ? '<span class="now">showing</span>' : '';
+      html += '<div class="row' + (i === sel ? ' sel' : '') + '" data-i="' + i + '">' + box +
+              '<span class="label">' + r.label + '</span>' + now + right + '</div>';
+    });
+    html += '<div class="hint">Up / Down: move &nbsp;·&nbsp; OK: choose &nbsp;·&nbsp; Left / Right: change<br>' +
+            'Ticked visualizers are the ones Down and auto-cycle step through.</div>';
+    menuEl.innerHTML = html;
+    var cur = menuEl.querySelector('.sel');
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+  }
+
+  function openMenu() {
+    menuOpen = true;
+    sel = 0;
+    menuEl.classList.remove('hidden');
+    renderMenu();
+    poke();
+  }
+
+  function closeMenu() {
+    menuOpen = false;
+    menuEl.classList.add('hidden');
+    clearTimeout(menuTimer);
+  }
+
+  /** Closes the menu after 30 s without a key press. */
+  function poke() {
+    clearTimeout(menuTimer);
+    menuTimer = setTimeout(closeMenu, 30000);
+  }
+
+  function moveSel(d) {
+    var i = sel;
+    do { i += d; } while (i >= 0 && i < rows.length && rows[i].kind === 'head');
+    if (i >= 0 && i < rows.length) sel = i;
+    renderMenu();
+  }
+
+  function act(row, dir) {   // dir: 0 = OK, -1 / +1 = Left / Right
+    if (!row) return;
+    if (row.kind === 'done') { if (!dir) closeMenu(); return; }
+    if (row.kind === 'palette') send('palette-step:' + (dir < 0 ? -1 : 1));
+    else if (row.kind === 'cycle') send('cycle-step:' + (dir < 0 ? -1 : 1));
+    else if (row.kind === 'shuffle') send('shuffle:toggle');
+    else if (row.kind === 'vis') send(dir ? 'show:' + row.v.name : 'toggle:' + row.v.name);
+  }
+
+  var BACK = [10009, 8, 27, 461];   // Samsung Return, Backspace, Escape, LG/other Back
+
+  function menuKey(k) {
+    poke();
+    if (k === 38) moveSel(-1);
+    else if (k === 40) moveSel(1);
+    else if (k === 37 || k === 39) act(rows[sel], k === 37 ? -1 : 1);
+    else if (k === 13) act(rows[sel], 0);                      // OK only: the remote's Play/Pause still pauses
+    else if (BACK.indexOf(k) >= 0) closeMenu();
+    else return false;
+    return true;
+  }
+
+  menuEl.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var el = e.target;
+    while (el && el !== menuEl && !el.getAttribute('data-i')) el = el.parentNode;
+    if (!el || el === menuEl) return;
+    sel = +el.getAttribute('data-i');
+    // Phones: tapping the checkbox ticks or unticks; tapping the name just shows it.
+    var onBox = e.target && e.target.getAttribute && e.target.getAttribute('data-box');
+    if (rows[sel] && rows[sel].kind === 'vis' && !onBox) act(rows[sel], 1);
+    else act(rows[sel], 0);
+    renderMenu();
+    poke();
+  });
+
+  // ---------------------------------------------------------------- pointer: hide it when it stops moving
+
+  var cursorTimer = 0;
+  function wakeCursor() {
+    document.body.classList.remove('nocursor');
+    clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(function () { document.body.classList.add('nocursor'); }, 3000);
+  }
+  document.addEventListener('mousemove', wakeCursor);
+  wakeCursor();
+
+  // ---------------------------------------------------------------- input
+
+  // Key codes: browsers, Samsung TVs (Tizen) and Fire TV / Android remotes each use their own for media keys.
+  var PLAY_PAUSE = [13, 32, 179, 10252, 415, 19];
+  var NEXT = [39, 176, 10233, 417, 228];
+  var PREV = [37, 177, 10232, 412, 227];
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
+    if (!started) { start(); e.preventDefault(); return; }
+    if (video.muted) { video.muted = false; }
+    if (menuOpen && menuKey(k)) { e.preventDefault(); return; }
+    if (menuOpen && (k === 38 || k === 40 || k === 37 || k === 39)) return;
+    // Other keys (Play/Pause, media Next/Previous) work as usual even with the menu open.
+    if (k === 38) openMenu();                                    // Up: the menu
+    else if (k === 40) send('next-vis');                         // Down: next visualizer
+    else if (PLAY_PAUSE.indexOf(k) >= 0) send('playpause');
+    else if (NEXT.indexOf(k) >= 0) send('next');
+    else if (PREV.indexOf(k) >= 0) send('prev');
+    else { toggleStatus(); return; }
+    e.preventDefault();
+  });
+  startEl.addEventListener('click', function (e) { e.stopPropagation(); start(); });
+  if (location.hash === '#menu') start();
+  document.addEventListener('click', function () { if (started) { video.muted = false; showControls(); } });
+  controlsEl.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var a = e.target && e.target.getAttribute && e.target.getAttribute('data-action');
+    if (a === 'status') toggleStatus();
+    else if (a === 'menu') { if (menuOpen) closeMenu(); else openMenu(); }
+    else if (a) send(a);
+    showControls();
+  });
+})();
+</script>
+</body>
+</html>

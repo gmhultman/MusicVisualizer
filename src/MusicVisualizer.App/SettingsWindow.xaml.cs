@@ -45,11 +45,13 @@ public partial class SettingsWindow : Window
 
         _app.SettingsChanged += OnAppSettingsChanged;
         _app.Notice += OnAppNotice;
+        _app.TvStatusChanged += RefreshTv;
         Activated += (_, _) => Refresh();
         Closed += (_, _) =>
         {
             _app.SettingsChanged -= OnAppSettingsChanged;
             _app.Notice -= OnAppNotice;
+            _app.TvStatusChanged -= RefreshTv;
         };
     }
 
@@ -127,8 +129,11 @@ public partial class SettingsWindow : Window
             IdleBox.IsChecked = S.IdleModeEnabled;
             ShowIdleMinutes();
             IdleMinutesBox.IsEnabled = S.IdleModeEnabled;
+
+            TvQualityBox.SelectedIndex = S.Tv.Quality == TvQuality.High ? 1 : 0;
         }
         finally { _loading = false; }
+        RefreshTv();
     }
 
     // ---------------------------------------------------------------- sound
@@ -602,4 +607,44 @@ public partial class SettingsWindow : Window
     }
 
     private void OnIdleTryClick(object sender, RoutedEventArgs e) => _app.StartIdleMode();
+
+    // ---------------------------------------------------------------- TV
+
+    /// <summary>Streaming's on/off, address and status (also on every change while the window is open).</summary>
+    private void RefreshTv()
+    {
+        bool was = _loading;
+        _loading = true;
+        try
+        {
+            TvBox.IsChecked = _app.TvStreaming;
+            var address = _app.TvStreaming ? _app.Tv?.Addresses.FirstOrDefault() : null;
+            TvAddressBox.Text = address ?? (_app.TvStreaming ? "(this PC isn't on a network the TV can reach)" : "Turn on Stream to TV first");
+            TvCopyButton.IsEnabled = address != null;
+            TvStatusText.Text = _app.TvStatusText;
+        }
+        finally { _loading = was; }
+    }
+
+    private void OnTvClick(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _app.SetTvStreaming(TvBox.IsChecked == true);
+        RefreshTv(); // shows the real state until streaming has started (or the download was declined)
+    }
+
+    private void OnTvCopyClick(object sender, RoutedEventArgs e)
+    {
+        if (TvAddressBox.Text.StartsWith("http")) Clipboard.SetText(TvAddressBox.Text);
+    }
+
+    private void OnTvQualityChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || TvQualityBox.SelectedItem is not ComboBoxItem item) return;
+        var quality = (string)item.Tag == "High" ? TvQuality.High : TvQuality.Tv;
+        if (quality == S.Tv.Quality) return;
+        S.Tv.Quality = quality;
+        Apply();
+        _app.RestartTvStream(); // the new quality applies from the next start
+    }
 }

@@ -36,6 +36,7 @@
                 <ListBoxItem Content="Auto-cycle" Tag="CyclePage" />
                 <ListBoxItem Content="Colors" Tag="ColorsPage" />
                 <ListBoxItem Content="Display" Tag="DisplayPage" />
+                <ListBoxItem Content="TV" Tag="TvPage" />
             </ListBox>
         </Border>
 
@@ -225,6 +226,38 @@
                     </Grid>
                     <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0"
                                Text="After that long without keyboard or mouse input, the visualizer fills your main monitor and any other monitors go dark. Move the mouse or press a key to return. It won't start over a full-screen app, game or presentation, or while a video is playing." />
+                </StackPanel>
+
+                <!-- TV: stream to a TV's web browser over the home network -->
+                <StackPanel x:Name="TvPage" Visibility="Collapsed">
+                    <TextBlock Text="TV" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,14"
+                               Text="Show the visualizer on a TV, with the music playing from the TV, over your home network. It works in a smart TV's web browser, a Fire TV's Silk browser or a phone. Whatever this PC plays is what the TV plays." />
+                    <CheckBox x:Name="TvBox" Content="Stream to TV" Click="OnTvClick" />
+
+                    <TextBlock Text="ON THE TV" Style="{StaticResource SubHeader}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Open this address" VerticalAlignment="Center" />
+                        <TextBox x:Name="TvAddressBox" Grid.Column="1" Margin="0,3" IsReadOnly="True" />
+                        <Button x:Name="TvCopyButton" Grid.Column="2" Content="Copy" Margin="10,3,0,3" MinWidth="70" Click="OnTvCopyClick" />
+                    </Grid>
+                    <TextBlock x:Name="TvStatusText" Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0"
+                               Text="Press OK on the remote (or tap on a phone) to start. Up opens the TV's own menu: which visualizers it shows, its colors and auto-cycle, separate from this window. OK pauses the music, Left / Right skip songs, Down goes to the next visualizer." />
+
+                    <TextBlock Text="QUALITY" Style="{StaticResource SubHeader}" />
+                    <ComboBox x:Name="TvQualityBox" SelectionChanged="OnTvQualityChanged">
+                        <ComboBoxItem Content="TV: 720p, smooth on TV browsers" Tag="Tv" />
+                        <ComboBoxItem Content="High: 1080p, sharper, may stutter on some TVs" Tag="High" />
+                    </ComboBox>
+
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,14,0,0"
+                               Text="If the TV can't connect: the PC and the TV need to be on the same network (not, say, a mesh router's separate network), and your firewall or security software needs to let Music Visualizer accept connections." />
                 </StackPanel>
             </Grid>
         </ScrollViewer>

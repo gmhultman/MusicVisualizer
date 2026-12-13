@@ -100,6 +100,9 @@ public sealed class AppSettings
 
     public int IdleMinutes { get; set; } = 5;
 
+    /// <summary>Stream to TV: on/off, quality, port, and what the TV shows.</summary>
+    public TvSettings Tv { get; set; } = new();
+
     public double WindowWidth { get; set; } = 1100;
     public double WindowHeight { get; set; } = 650;
     public double? WindowLeft { get; set; }
@@ -110,7 +113,11 @@ public sealed class AppSettings
         try
         {
             if (File.Exists(FilePath))
-                return FromJson(File.ReadAllText(FilePath));
+            {
+                var s = FromJson(File.ReadAllText(FilePath));
+                if (s.Tv.ImportOldBridgeFile(Path.GetDirectoryName(FilePath)!)) s.Save();
+                return s;
+            }
         }
         catch { /* unreadable settings: fall back to defaults */ }
         return new AppSettings().Normalize();
@@ -149,6 +156,8 @@ public sealed class AppSettings
         if (!Enum.IsDefined(SceneTime)) SceneTime = TimeOverride.Clock;
         if (string.IsNullOrWhiteSpace(MicrophoneId)) MicrophoneId = null;
         IdleMinutes = Math.Clamp(IdleMinutes, MinIdleMinutes, MaxIdleMinutes);
+        Tv ??= new();
+        Tv.Normalize();
         return this;
     }
 
