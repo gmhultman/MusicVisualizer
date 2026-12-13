@@ -36,6 +36,8 @@
   #menu .swatch { display: inline-block; width: 4.5vh; height: 1.6vh; border-radius: .5vh; margin-right: .8vw; vertical-align: middle; }
   #menu .hint { font-size: 1.6vh; opacity: .5; padding: .9vh 1.6vw 0; line-height: 1.45; }
   .hidden { display: none !important; }
+  /* The pointer (the TV browser's remote pointer, or a mouse) hides after a few still seconds. */
+  body.nocursor, body.nocursor * { cursor: none !important; }
 </style>
 </head>
 <body>
@@ -345,6 +347,17 @@
     renderMenu();
     poke();
   });
+
+  // ---------------------------------------------------------------- pointer: hide it when it stops moving
+
+  var cursorTimer = 0;
+  function wakeCursor() {
+    document.body.classList.remove('nocursor');
+    clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(function () { document.body.classList.add('nocursor'); }, 3000);
+  }
+  document.addEventListener('mousemove', wakeCursor);
+  wakeCursor();
 
   // ---------------------------------------------------------------- input
 
