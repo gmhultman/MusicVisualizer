@@ -8,6 +8,13 @@ internal struct Rock
     public int Shape;
 }
 
+/// <summary>A passing comet; T is its age in seconds, negative while there is none.</summary>
+internal struct Comet
+{
+    public float X, Y, VX, VY, T;
+    public SKColor Color;
+}
+
 /// <summary>
 /// Asteroids drifting past during cruise: a fixed pool of lumpy rocks (a few pre-built shapes, tinted from the
 /// palette), plus the occasional comet. No allocations once built.
@@ -91,14 +98,16 @@ internal sealed class SpaceRocks : IDisposable
     /// <param name="scroll">Extra leftward drift (px/s) from the ship's own speed.</param>
     public void Update(float dt, float w, float h, float scroll)
     {
-        for (int i = 0; i < _count; i++)
+        int i = 0;
+        while (i < _count)
         {
             ref var k = ref _r[i];
             k.X += (k.VX - scroll) * dt;
             k.Y += k.VY * dt;
             k.Rot += k.Spin * dt;
             k.Hit *= MathF.Exp(-dt / 0.08f);
-            if (k.X < -k.R * 2 || k.Y < -k.R * 3 || k.Y > h + k.R * 3) { RemoveAt(i); i--; }
+            if (k.X < -k.R * 2 || k.Y < -k.R * 3 || k.Y > h + k.R * 3) RemoveAt(i); // the last one takes its place
+            else i++;
         }
     }
 
@@ -137,8 +146,10 @@ internal sealed class SpaceRocks : IDisposable
     }
 
     /// <summary>A comet: bright head with a tapered tail trailing opposite its motion.</summary>
-    public void DrawComet(SKCanvas c, SKCanvas? g, float x, float y, float vx, float vy, float tail, float head, SKColor color, float alpha)
+    public void DrawComet(SKCanvas c, SKCanvas? g, in Comet comet, float tail, float head, float alpha)
     {
+        float x = comet.X, y = comet.Y, vx = comet.VX, vy = comet.VY;
+        var color = comet.Color;
         float sp = MathF.Sqrt(vx * vx + vy * vy);
         if (sp < 1e-3f || alpha <= 0.01f) return;
         float dx = -vx / sp, dy = -vy / sp;

@@ -95,35 +95,42 @@ internal sealed partial class Room
     {
         if (_tidying) return;
         float s = Math.Clamp(strength, 0f, 1.5f);
-        foreach (var p in _props)
+        foreach (var p in _props) RattleProp(p, s, dt);
+    }
+
+    private void RattleProp(Prop p, float s, float dt)
+    {
+        var b = p.Body;
+        switch (p.Rattle)
         {
-            var b = p.Body;
-            switch (p.Rattle)
-            {
-                case RattleMode.Swing:
-                    if (p.Nails.Count == 0 || p.Nails[0].Broken) break;
-                    // bleed off the old swing (the engine has almost no air drag), then a gentle nudge
-                    foreach (var pt in b.Points) pt.Prev = pt.Pos - (pt.Pos - pt.Prev) * 0.55f;
-                    if (_rng.NextDouble() < 0.5) b.Push(new Vector2(Rand(-1, 1) * 0.2f * s, 0), dt);
-                    break;
-                case RattleMode.Hop:
-                    if (IsResting(b, dt))
-                        b.Push(new Vector2(Rand(-0.12f, 0.12f) * s, -Rand(0.25f, 0.55f) * s), dt);
-                    break;
-                case RattleMode.Rock:
-                    // lift one bottom corner: it rocks and settles
-                    if (IsResting(b, dt) && b.Kind == BodyKind.Box)
-                        b.Points[_rng.Next(2) + 2].Push(new Vector2(0, -0.9f * s), dt);
-                    break;
-                case RattleMode.Creep:
-                    if (IsResting(b, dt))
-                        b.Push(new Vector2(p.CreepDir * Rand(0.1f, 0.3f) * s, -0.2f * s), dt);
-                    break;
-            }
+            case RattleMode.Swing:
+                SwingHanging(p, s, dt);
+                break;
+            case RattleMode.Hop:
+                if (IsResting(b, dt))
+                    b.Push(new Vector2(Rand(-0.12f, 0.12f) * s, -Rand(0.25f, 0.55f) * s), dt);
+                break;
+            case RattleMode.Rock:
+                // lift one bottom corner: it rocks and settles
+                if (IsResting(b, dt) && b.Kind == BodyKind.Box)
+                    b.Points[_rng.Next(2) + 2].Push(new Vector2(0, -0.9f * s), dt);
+                break;
+            case RattleMode.Creep:
+                if (IsResting(b, dt))
+                    b.Push(new Vector2(p.CreepDir * Rand(0.1f, 0.3f) * s, -0.2f * s), dt);
+                break;
         }
     }
 
-    private bool IsResting(Body b, float dt) => b.Velocity(dt).LengthSquared() < 0.04f;
+    private void SwingHanging(Prop p, float s, float dt)
+    {
+        if (p.Nails.Count == 0 || p.Nails[0].Broken) return;
+        // bleed off the old swing (the engine has almost no air drag), then a gentle nudge
+        foreach (var pt in p.Body.Points) pt.Prev = pt.Pos - (pt.Pos - pt.Prev) * 0.55f;
+        if (_rng.NextDouble() < 0.5) p.Body.Push(new Vector2(Rand(-1, 1) * 0.2f * s, 0), dt);
+    }
+
+    private static bool IsResting(Body b, float dt) => b.Velocity(dt).LengthSquared() < 0.04f;
 
     public bool TriggerDisaster(int level)
     {
@@ -162,31 +169,38 @@ internal sealed partial class Room
     {
         if (!_tidying) return true;
         _tidyTime += dt;
-        const float Travel = 1.4f;
         bool done = true;
         foreach (var p in _props)
         {
-            if (!p.TidyActive)
-            {
-                // keep undisturbed props exactly in place while nails are off
-                p.Body.Reset(p.Home, p.HomeAngle);
-                continue;
-            }
-            float u = Math.Clamp((_tidyTime - p.TidyDelay) / Travel, 0f, 1f);
-            if (u < 1f) done = false;
-            float e = u * u * (3f - 2f * u);
-            var pos = Vector2.Lerp(p.TidyFrom, p.Home, e) + new Vector2(0, -MathF.Sin(MathF.PI * u) * 0.45f); // float up and over
-            float ang = p.TidyFromAngle - Prop.AngleDiff(p.TidyFromAngle, p.HomeAngle) * e;
-            p.Body.Reset(pos, ang);
-            if (u >= 1f && !p.TidyArrived)
-            {
-                p.TidyArrived = true;
-                for (int k = 0; k < 3; k++)
-                    _sparkles.Add((p.Home + new Vector2(Rand(-0.2f, 0.2f), Rand(-0.2f, 0.1f)), -k * 0.08f));
-            }
+            // keep undisturbed props exactly in place while nails are off
+            if (!p.TidyActive) p.Body.Reset(p.Home, p.HomeAngle);
+            else if (!FlyHome(p)) done = false;
         }
-        if (!done) return false;
+        if (done) FinishTidy();
+        return done;
+    }
 
+    /// <summary>Moves a displaced prop along its way back; true once it is home.</summary>
+    private bool FlyHome(Prop p)
+    {
+        const float Travel = 1.4f;
+        float u = Math.Clamp((_tidyTime - p.TidyDelay) / Travel, 0f, 1f);
+        float e = u * u * (3f - 2f * u);
+        var pos = Vector2.Lerp(p.TidyFrom, p.Home, e) + new Vector2(0, -MathF.Sin(MathF.PI * u) * 0.45f); // float up and over
+        float ang = p.TidyFromAngle - Prop.AngleDiff(p.TidyFromAngle, p.HomeAngle) * e;
+        p.Body.Reset(pos, ang);
+        if (u < 1f) return false;
+        if (p.TidyArrived) return true;
+
+        p.TidyArrived = true;
+        for (int k = 0; k < 3; k++)
+            _sparkles.Add((p.Home + new Vector2(Rand(-0.2f, 0.2f), Rand(-0.2f, 0.1f)), -k * 0.08f));
+        return true;
+    }
+
+    /// <summary>Everything is home: hang it all back up and let it collide again.</summary>
+    private void FinishTidy()
+    {
         foreach (var p in _props)
         {
             p.Body.Reset(p.Home, p.HomeAngle);
@@ -196,7 +210,6 @@ internal sealed partial class Room
         }
         Array.Clear(_nextDisaster);
         _tidying = false;
-        return true;
     }
 
     // ------------------------------------------------------------------ drawing
@@ -265,39 +278,45 @@ internal sealed partial class Room
     private void DrawLights(SKCanvas c, SKCanvas? glow, float time, AudioFrame f, bool behindProps)
     {
         foreach (var l in _lights)
+            if (l.BehindProps == behindProps) DrawLight(c, glow, l, time, f);
+    }
+
+    private void DrawLight(SKCanvas c, SKCanvas? glow, RoomLight l, float time, AudioFrame f)
+    {
+        var (pos, on) = l.Owner is { } owner ? FollowLamp(l, owner, time) : (l.Pos, 1f);
+        float level = LightLevel(l, time, f) * on;
+        if (l.BulbRadius > 0)
         {
-            if (l.BehindProps != behindProps) continue;
-            var pos = l.Pos;
-            float on = 1f;
-            if (l.Owner is { } owner)
-            {
-                // a light follows its lamp; knocked over → flickers and dims
-                var b = owner.Body;
-                float ca = MathF.Cos(b.Angle), sa = MathF.Sin(b.Angle);
-                pos = b.Center + new Vector2(l.Offset.X * ca - l.Offset.Y * sa, l.Offset.X * sa + l.Offset.Y * ca);
-                if (MathF.Abs(Prop.AngleDiff(b.Angle, owner.HomeAngle)) > 0.6f)
-                    on = MathF.Sin(time * 37f + l.Seed) > 0.3f ? 0.25f : 0.05f;
-            }
-            float level = l.Kind switch
-            {
-                LightKind.Steady => 0.85f + 0.15f * f.Bass,
-                LightKind.Bass => 0.45f + 0.55f * MathF.Min(1f, f.Bass * 1.3f + f.Pulse * 0.4f),
-                LightKind.Twinkle => 0.45f + 0.55f * (0.5f + 0.5f * MathF.Sin(time * (2f + l.Seed % 5) + l.Seed)) * (0.6f + 0.6f * f.Treble),
-                _ => 1f,
-            };
-            level *= on;
-            if (l.BulbRadius > 0)
-            {
-                _fill.Color = ColorUtil.Mix(PropArt.Shade(l.Color, 0.5f), l.Color, Math.Clamp(level, 0, 1));
-                c.DrawCircle(pos.X, pos.Y, l.BulbRadius, _fill);
-            }
-            if (glow != null && l.GlowRadius > 0)
-            {
-                _fill.Color = l.Color.WithAlpha((byte)(Math.Clamp(level, 0f, 1f) * l.GlowAlpha));
-                glow.DrawCircle(pos.X, pos.Y, l.GlowRadius, _fill);
-            }
+            _fill.Color = ColorUtil.Mix(PropArt.Shade(l.Color, 0.5f), l.Color, Math.Clamp(level, 0, 1));
+            c.DrawCircle(pos.X, pos.Y, l.BulbRadius, _fill);
+        }
+        if (glow != null && l.GlowRadius > 0)
+        {
+            _fill.Color = l.Color.WithAlpha((byte)(Math.Clamp(level, 0f, 1f) * l.GlowAlpha));
+            glow.DrawCircle(pos.X, pos.Y, l.GlowRadius, _fill);
         }
     }
+
+    /// <summary>Where a lamp's light is now, and how bright (0..1).</summary>
+    private static (Vector2 pos, float on) FollowLamp(RoomLight l, Prop owner, float time)
+    {
+        // a light follows its lamp; knocked over → flickers and dims
+        var b = owner.Body;
+        float ca = MathF.Cos(b.Angle), sa = MathF.Sin(b.Angle);
+        var pos = b.Center + new Vector2(l.Offset.X * ca - l.Offset.Y * sa, l.Offset.X * sa + l.Offset.Y * ca);
+        float on = 1f;
+        if (MathF.Abs(Prop.AngleDiff(b.Angle, owner.HomeAngle)) > 0.6f)
+            on = MathF.Sin(time * 37f + l.Seed) > 0.3f ? 0.25f : 0.05f;
+        return (pos, on);
+    }
+
+    private static float LightLevel(RoomLight l, float time, AudioFrame f) => l.Kind switch
+    {
+        LightKind.Steady => 0.85f + 0.15f * f.Bass,
+        LightKind.Bass => 0.45f + 0.55f * MathF.Min(1f, f.Bass * 1.3f + f.Pulse * 0.4f),
+        LightKind.Twinkle => 0.45f + 0.55f * (0.5f + 0.5f * MathF.Sin(time * (2f + l.Seed % 5) + l.Seed)) * (0.6f + 0.6f * f.Treble),
+        _ => 1f,
+    };
 
     private SKImage? _raster;
     private SKMatrix _rasterMatrix;
@@ -319,7 +338,7 @@ internal sealed partial class Room
         }
         var clip = c.DeviceClipBounds;
         float dx = m.TransX - _rasterMatrix.TransX, dy = m.TransY - _rasterMatrix.TransY;
-        bool reuse = _raster != null && m.ScaleX == _rasterMatrix.ScaleX && m.ScaleY == _rasterMatrix.ScaleY;
+        bool reuse = _raster != null && FloatUtil.Same(m.ScaleX, _rasterMatrix.ScaleX) && FloatUtil.Same(m.ScaleY, _rasterMatrix.ScaleY);
         if (reuse)
         {
             var moved = new SKRect(_rasterRect.Left + dx, _rasterRect.Top + dy, _rasterRect.Right + dx, _rasterRect.Bottom + dy);
@@ -384,21 +403,22 @@ internal sealed partial class Room
         return p;
     }
 
-    /// <summary>A box prop resting with its bottom at <paramref name="bottomY"/>.</summary>
-    private Prop Box(PropKind kind, float x, float bottomY, float w, float h, float mass, SKColor color, SKColor accent, RattleMode rattle = RattleMode.Hop)
-        => AddProp(_world.AddBox(new Vector2(x, bottomY - h / 2 - 0.004f), new Vector2(w, h), mass), kind, color, accent, rattle);
+    /// <summary>A box prop resting with the middle of its bottom edge at <paramref name="foot"/>.</summary>
+    private Prop Box(PropKind kind, Vector2 foot, Vector2 size, float mass, SKColor color, SKColor accent, RattleMode rattle = RattleMode.Hop)
+        => AddProp(_world.AddBox(new Vector2(foot.X, foot.Y - size.Y / 2 - 0.004f), size, mass), kind, color, accent, rattle);
 
-    private Prop Ball(PropKind kind, float x, float bottomY, float r, float mass, SKColor color, SKColor accent, RattleMode rattle = RattleMode.Hop)
+    /// <summary>A ball prop resting on <paramref name="foot"/>.</summary>
+    private Prop Ball(PropKind kind, Vector2 foot, float r, float mass, SKColor color, SKColor accent, RattleMode rattle = RattleMode.Hop)
     {
-        var p = AddProp(_world.AddCircle(new Vector2(x, bottomY - r - 0.004f), r, mass), kind, color, accent, rattle);
+        var p = AddProp(_world.AddCircle(new Vector2(foot.X, foot.Y - r - 0.004f), r, mass), kind, color, accent, rattle);
         p.Body.Points[0].Friction = 0.25f;
         return p;
     }
 
     /// <summary>Something hanging from a single nail/hook by a wire to its two top corners; swings, and drops when the wire breaks.</summary>
-    private Prop Hang(PropKind kind, Vector2 center, float w, float h, float mass, Vector2 anchor, SKColor color, SKColor accent)
+    private Prop Hang(PropKind kind, Vector2 center, Vector2 size, float mass, Vector2 anchor, SKColor color, SKColor accent)
     {
-        var p = AddProp(_world.AddBox(center, new Vector2(w, h), mass), kind, color, accent, RattleMode.Swing);
+        var p = AddProp(_world.AddBox(center, size, mass), kind, color, accent, RattleMode.Swing);
         p.Nails.Add(_world.Nail(p.Body.Points[0], anchor, 0.002f));
         p.Nails.Add(_world.Nail(p.Body.Points[1], anchor, 0.002f));
         p.RopeAnchor = anchor;
@@ -463,7 +483,7 @@ internal sealed partial class Room
     private const float StepDt = 1f / 120f;
 
     /// <summary>Cuts whatever holds the prop up and gives it a little nudge.</summary>
-    private void Drop(Prop p, float nudgeX = 0f)
+    private static void Drop(Prop p, float nudgeX = 0f)
     {
         foreach (var n in p.Nails) n.Broken = true;
         p.Body.Push(new Vector2(nudgeX, 0.2f), StepDt);
@@ -494,7 +514,7 @@ internal sealed partial class Room
     }
 
     /// <summary>Tips a standing prop over: shoves its top and lifts the trailing foot so it pivots on the other.</summary>
-    private void Topple(Prop p, float dir, float speed = 2.2f)
+    private static void Topple(Prop p, float dir, float speed = 2.2f)
     {
         foreach (var n in p.Nails) n.Broken = true;
         var pts = p.Body.Points;
@@ -503,7 +523,7 @@ internal sealed partial class Room
         (dir > 0 ? pts[3] : pts[2]).Push(new Vector2(0, -speed * 0.6f), StepDt);
     }
 
-    private void Kick(Prop p, float vx, float vy = -1.5f) => p.Body.Push(new Vector2(vx, vy), StepDt);
+    private static void Kick(Prop p, float vx, float vy = -1.5f) => p.Body.Push(new Vector2(vx, vy), StepDt);
 }
 
 internal enum LightKind { Steady, Bass, Twinkle }

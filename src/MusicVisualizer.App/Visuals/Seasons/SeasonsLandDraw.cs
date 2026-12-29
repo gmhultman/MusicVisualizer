@@ -68,27 +68,7 @@ internal sealed partial class SeasonsLand
         fill.Color = light.Apply(Bark, spot.Haze);
         c.DrawPath(tree.Wood, fill);
 
-        if (tree.IsPine)
-        {
-            var dark = light.Apply(PineDark, spot.Haze);
-            var lit = ColorUtil.Mix(ColorUtil.Mix(light.Apply(PineLit), light.Rim, light.RimStrength * 0.2f), light.Haze, spot.Haze);
-            var snowC = light.Apply(SnowWhite, spot.Haze).WithAlpha((byte)(255 * Math.Min(1, s.Snow * 1.3f)));
-            bool mirror = (light.Side < 0) != spot.Flip;
-            foreach (var tier in tree.Tiers)
-            {
-                fill.Color = dark;
-                c.DrawPath(tier.Body, fill);
-                if (mirror) { c.Save(); c.Scale(-1, 1); }
-                fill.Color = lit;
-                c.DrawPath(tier.Lit, fill);
-                if (mirror) c.Restore();
-                if (s.Snow > 0.02f)
-                {
-                    fill.Color = snowC;
-                    c.DrawPath(tier.Snow, fill);
-                }
-            }
-        }
+        if (tree.IsPine) PaintBoughs(c, fill, s, light, spot);
         else
         {
             float snowOn = s.Snow * (1 - 0.8f * s.LeafCover);
@@ -106,6 +86,29 @@ internal sealed partial class SeasonsLand
         old?.Dispose();
     }
 
+    /// <summary>A pine's tiers, bottom to top: each one's dark body, its side facing the light, then its snow.</summary>
+    private static void PaintBoughs(SKCanvas c, SKPaint fill, in SeasonState s, in SeasonsLandLight light, in Spot spot)
+    {
+        var dark = light.Apply(PineDark, spot.Haze);
+        var lit = ColorUtil.Mix(ColorUtil.Mix(light.Apply(PineLit), light.Rim, light.RimStrength * 0.2f), light.Haze, spot.Haze);
+        var snowC = light.Apply(SnowWhite, spot.Haze).WithAlpha((byte)(255 * Math.Min(1, s.Snow * 1.3f)));
+        bool mirror = (light.Side < 0) != spot.Flip;
+        foreach (var tier in spot.Tree.Tiers)
+        {
+            fill.Color = dark;
+            c.DrawPath(tier.Body, fill);
+            if (mirror) { c.Save(); c.Scale(-1, 1); }
+            fill.Color = lit;
+            c.DrawPath(tier.Lit, fill);
+            if (mirror) c.Restore();
+            if (s.Snow > 0.02f)
+            {
+                fill.Color = snowC;
+                c.DrawPath(tier.Snow, fill);
+            }
+        }
+    }
+
     private static void PaintCanopy(SKCanvas c, SKPaint fill, in SeasonState s, in SeasonsLandLight light, in Spot spot)
     {
         float cover = s.LeafCover;
@@ -119,16 +122,7 @@ internal sealed partial class SeasonsLand
             float vis = cover >= 0.999f ? 1 : Math.Clamp((cover - cl.Drop) / 0.05f, 0, 1);
             if (vis <= 0) continue;
 
-            float turn = Smooth(cl.Turn * 0.8f, cl.Turn * 0.8f + 0.3f, s.LeafAutumn);
-            var col = green;
-            if (turn > 0)
-            {
-                float hue = Math.Clamp(spot.Hue + (cl.Hue - 0.5f) * 0.7f, 0, 1);
-                col = ColorUtil.Mix(col, Autumn(hue), turn);
-            }
-            if (s.LeafBrown > 0) col = ColorUtil.Mix(col, LeafDead, Math.Clamp(s.LeafBrown * (0.5f + 0.9f * cl.Hue), 0, 1));
-            col = ColorUtil.Mix(col, LeafShadow, (1 - cl.Shade) * 0.5f);
-
+            var col = ClumpColor(cl, green, spot.Hue, s);
             float r = cl.R * (0.45f + 0.55f * vis) * (0.6f + 0.4f * cover);
 
             // Clumps on the side of the crown facing the light are lit; the rest stay in their own shade.
@@ -152,6 +146,20 @@ internal sealed partial class SeasonsLand
                 c.DrawCircle(cl.X + side * r * 0.25f, cl.Y - r * 0.28f, r * 0.62f, fill);
             }
         }
+    }
+
+    /// <summary>A leaf clump's own colour: each turns at its own time and to its own hue, and inner ones are darker.</summary>
+    private static SKColor ClumpColor(in SeasonsLandLeafCluster cl, SKColor green, float treeHue, in SeasonState s)
+    {
+        float turn = FloatUtil.SmoothStep(cl.Turn * 0.8f, cl.Turn * 0.8f + 0.3f, s.LeafAutumn);
+        var col = green;
+        if (turn > 0)
+        {
+            float hue = Math.Clamp(treeHue + (cl.Hue - 0.5f) * 0.7f, 0, 1);
+            col = ColorUtil.Mix(col, Autumn(hue), turn);
+        }
+        if (s.LeafBrown > 0) col = ColorUtil.Mix(col, LeafDead, Math.Clamp(s.LeafBrown * (0.5f + 0.9f * cl.Hue), 0, 1));
+        return ColorUtil.Mix(col, LeafShadow, (1 - cl.Shade) * 0.5f);
     }
 
     private void DrawTree(in SceneFrame f, int index)

@@ -24,6 +24,7 @@ namespace MusicVisualizer.TvStream;
 public sealed class VideoStreamer : IDisposable
 {
     public const int Fps = 30;
+    private const float FrameSeconds = 1f / Fps;
 
     /// <summary>Seconds each way for the fade through black when the visualizer changes.</summary>
     private const float FadeSeconds = 0.3f;
@@ -42,7 +43,7 @@ public sealed class VideoStreamer : IDisposable
     private Process? _ffmpeg;
     private readonly CancellationTokenSource _stop = new();
     private volatile bool _stopping;
-    private volatile string? _lastError;
+    private volatile string? _lastError, _drawingError;
     private int _exited;
 
     /// <summary>What to draw: set from any thread by <see cref="Show"/>, picked up by the render loop.</summary>
@@ -70,7 +71,10 @@ public sealed class VideoStreamer : IDisposable
     /// <summary>The last thing FFmpeg complained about, if it stopped.</summary>
     public string? LastError => _lastError;
 
-    /// <summary>The stream ended by itself (FFmpeg stopped: an encoder error, a driver reset...). Raised once, on a
+    /// <summary>Why the pictures couldn't be drawn, if that's what ended the stream: starting again would likely fail too.</summary>
+    public string? DrawingError => _drawingError;
+
+    /// <summary>The stream ended by itself (FFmpeg stopped: an encoder error, a driver reset..., or a <see cref="DrawingError"/>). Raised once, on a
     /// background thread; not raised for <see cref="Dispose"/>.</summary>
     public event Action<VideoStreamer>? Exited;
 
@@ -135,39 +139,11 @@ public sealed class VideoStreamer : IDisposable
         bool fineTimer = false;
         var shown = _target;
         float fade = 1f;
-        int width = _quality.Width, height = _quality.Height;
-        // Always draw at 1080p, then scale to the stream's size (720p for "tv"). Some scenes move things in
-        // whole-pixel steps to save CPU (Seasons' swaying trees); drawn at 720p those steps are big enough to
-        // look jerky, drawn larger and shrunk they blend smoothly. Everything comes out a little sharper too.
-        const int DrawWidth = 1920, DrawHeight = 1080;
-        // The drawing surfaces depend on the visualizer's RenderScale, so they're remade when it changes.
-        float rs = 0;
-        int w = 0, h = 0, gw = 0, gh = 0;
-        SKSurface? surface = null, glow = null;
-        SKPaint? blur = null;
-        void EnsureSurfaces(float scale)
-        {
-            if (scale == rs && surface != null) return;
-            surface?.Dispose(); glow?.Dispose(); blur?.Dispose();
-            rs = scale;
-            w = (int)MathF.Round(Math.Max(width, DrawWidth) * rs);
-            h = (int)MathF.Round(Math.Max(height, DrawHeight) * rs);
-            gw = (w + 3) / 4; gh = (h + 3) / 4;
-            surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
-            glow = SKSurface.Create(new SKImageInfo(gw, gh, SKColorType.Bgra8888, SKAlphaType.Premul));
-            blur = new SKPaint { ImageFilter = SKImageFilter.CreateBlur(10f * rs, 10f * rs) };
-        }
-        using var output = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-        using var dim = new SKPaint();
-        var linear = new SKSamplingOptions(SKFilterMode.Linear);
-        var full = new SKRect(0, 0, width, height);
-        var background = new SKColor(8, 8, 13);
-        const float dt = 1f / Fps;
-        double periodMs = 1000.0 / Fps;
         int soundPerFrame = _sampleRate / Fps; // 1600 at 48 kHz, 1470 at 44.1 kHz
         long frame = 0;
         try
         {
+            using var painter = new FramePainter(_quality.Width, _quality.Height);
             engine = new AudioEngine();
             engine.Start();
             var stdin = _ffmpeg!.StandardInput.BaseStream;
@@ -177,77 +153,149 @@ public sealed class VideoStreamer : IDisposable
             _clock.Start();
             while (!_stopping)
             {
-                // Hold a steady frame rate tied to the clock, so the video's time stays matched to the sound's.
-                double due = frame * periodMs;
-                while (due - _clock.Elapsed.TotalMilliseconds > 1.5) Thread.Sleep(1);
-                bool behind = _clock.Elapsed.TotalMilliseconds - due > periodMs * 2;
-
-                // A new visualizer: fade the old one out, swap, fade the new one in. A new palette: at once.
-                var target = _target;
-                if (!ReferenceEquals(target.Visualizer, shown.Visualizer))
-                {
-                    fade -= dt / FadeSeconds;
-                    if (fade <= 0) { fade = 0; shown = target; }
-                }
-                else
-                {
-                    shown = target;
-                    if (fade < 1) fade = MathF.Min(1, fade + dt / FadeSeconds);
-                }
-                var vis = shown.Visualizer;
+                bool behind = WaitForFrame(frame);
+                StepFade(_target, ref shown, ref fade);
 
                 // When running late, the previous picture goes out again so the video keeps pace with the clock.
-                if (!behind || frame == 0)
-                {
-                    EnsureSurfaces(vis.RenderScale);
-                    bool glowOn = Glow;
-                    var audio = engine.Update(dt);
-                    var c = surface!.Canvas;
-                    c.Clear(SKColors.Transparent);
-                    SKCanvas? g = null;
-                    if (glowOn)
-                    {
-                        g = glow!.Canvas;
-                        g.Clear(SKColors.Transparent);
-                        g.Save();
-                        g.Scale(gw / (float)w, gh / (float)h);
-                        g.SaveLayer(blur);
-                    }
-                    vis.Render(new RenderContext(c, w, h, rs, audio, shown.Palette, dt, g, false));
-                    if (g != null) { g.Restore(); g.Restore(); }
-
-                    // Composite like the app: background, glow (below or above), the scene, scaled to the output size.
-                    using var main = surface.Snapshot();
-                    using var glowImg = glowOn ? glow!.Snapshot() : null;
-                    var oc = output.Canvas;
-                    oc.Clear(background);
-                    if (glowImg != null && !vis.GlowAbove) oc.DrawImage(glowImg, full, linear);
-                    oc.DrawImage(main, full, linear);
-                    if (glowImg != null && vis.GlowAbove) oc.DrawImage(glowImg, full, linear);
-                    if (fade < 1)
-                    {
-                        dim.Color = SKColors.Black.WithAlpha((byte)(255 * (1 - fade)));
-                        oc.DrawRect(full, dim);
-                    }
-                    oc.Flush();
-                }
+                if ((!behind || frame == 0) && !TryDraw(painter, shown, engine.Update(FrameSeconds), fade)) break;
 
                 // Exactly one frame's worth of sound per frame, so sound and picture share one timeline.
                 var sound = new short[soundPerFrame * 2];
                 _ring!.Read(sound);
-                _soundQueue.Add(sound);
+                _soundQueue.Add(sound, _stop.Token);
 
-                using (var pixmap = output.PeekPixels())
-                    stdin.Write(pixmap.GetPixelSpan());
+                painter.WriteTo(stdin);
                 frame++;
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { /* FFmpeg stopped */ }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { /* FFmpeg stopped, or we are stopping */ }
+        catch (Exception ex)
+        {
+            EndWithError(ex.Message); // nothing above this thread would catch it, and the whole app would close
+        }
         finally
         {
             if (fineTimer) NativeMethods.timeEndPeriod(1);
             engine?.Dispose();
-            surface?.Dispose(); glow?.Dispose(); blur?.Dispose();
+        }
+    }
+
+    /// <summary>Draws a frame; if the scene fails, ends the stream and returns false.</summary>
+    private bool TryDraw(FramePainter painter, Shown shown, AudioFrame audio, float fade)
+    {
+        try
+        {
+            painter.Draw(shown, audio, Glow, fade);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            EndWithError($"{shown.Visualizer.Name} couldn't be drawn: {ex.Message}");
+            return false;
+        }
+    }
+
+    private void EndWithError(string error)
+    {
+        _drawingError = error;
+        KillFfmpeg(); // ends its output, which raises Exited
+    }
+
+    /// <summary>Holds a steady frame rate tied to the clock, so the video's time stays matched to the sound's.
+    /// Returns whether we're running late.</summary>
+    private bool WaitForFrame(long frame)
+    {
+        const double PeriodMs = 1000.0 / Fps;
+        double due = frame * PeriodMs;
+        while (due - _clock.Elapsed.TotalMilliseconds > 1.5) Thread.Sleep(1);
+        return _clock.Elapsed.TotalMilliseconds - due > PeriodMs * 2;
+    }
+
+    /// <summary>A new visualizer: fade the old one out, swap, fade the new one in. A new palette: at once.</summary>
+    private static void StepFade(Shown target, ref Shown shown, ref float fade)
+    {
+        if (!ReferenceEquals(target.Visualizer, shown.Visualizer))
+        {
+            fade -= FrameSeconds / FadeSeconds;
+            if (fade <= 0) { fade = 0; shown = target; }
+        }
+        else
+        {
+            shown = target;
+            if (fade < 1) fade = MathF.Min(1, fade + FrameSeconds / FadeSeconds);
+        }
+    }
+
+    /// <summary>Draws the frames: the scene and its glow, composited into a picture of the stream's size.</summary>
+    private sealed class FramePainter(int width, int height) : IDisposable
+    {
+        // Always draw at 1080p, then scale to the stream's size (720p for "tv"). Some scenes move things in
+        // whole-pixel steps to save CPU (Seasons' swaying trees); drawn at 720p those steps are big enough to
+        // look jerky, drawn larger and shrunk they blend smoothly. Everything comes out a little sharper too.
+        private const int DrawWidth = 1920, DrawHeight = 1080;
+
+        private static readonly SKColor Background = new(8, 8, 13);
+
+        private readonly SKSurface _output = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        private readonly SKPaint _dim = new();
+        private readonly SKRect _full = new(0, 0, width, height);
+
+        // The drawing surfaces depend on the visualizer's RenderScale, so they're remade when it changes.
+        private float _scale;
+        private int _w, _h;
+        private SKSurface? _surface, _glowSurface;
+        private readonly GlowLayer _glow = new();
+
+        private void EnsureSurfaces(float scale)
+        {
+            if (FloatUtil.Same(scale, _scale) && _surface != null) return;
+            _surface?.Dispose(); _glowSurface?.Dispose();
+            _scale = scale;
+            _w = (int)MathF.Round(Math.Max(width, DrawWidth) * _scale);
+            _h = (int)MathF.Round(Math.Max(height, DrawHeight) * _scale);
+            _surface = SKSurface.Create(new SKImageInfo(_w, _h, SKColorType.Bgra8888, SKAlphaType.Premul));
+            var glowSize = GlowLayer.SizeFor(_w, _h);
+            _glowSurface = SKSurface.Create(new SKImageInfo(glowSize.Width, glowSize.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        }
+
+        /// <summary>Draws one frame.</summary>
+        /// <param name="fade">1 = fully shown, 0 = black.</param>
+        public void Draw(Shown shown, AudioFrame audio, bool glowOn, float fade)
+        {
+            var vis = shown.Visualizer;
+            EnsureSurfaces(vis.RenderScale);
+            var c = _surface!.Canvas;
+            c.Clear(SKColors.Transparent);
+            var g = glowOn ? _glow.Begin(_glowSurface!, _w, _h, _scale) : null;
+            vis.Render(new RenderContext(c, _w, _h, _scale, audio, shown.Palette, FrameSeconds, g, false));
+            if (g != null) GlowLayer.End(g);
+
+            // Composite like the app: background, glow (below or above), the scene, scaled to the output size.
+            using var main = _surface.Snapshot();
+            using var glowImg = glowOn ? _glowSurface!.Snapshot() : null;
+            var oc = _output.Canvas;
+            oc.Clear(Background);
+            GlowLayer.Compose(oc, _full, main, glowImg, vis.GlowAbove);
+            if (fade < 1)
+            {
+                _dim.Color = SKColors.Black.WithAlpha((byte)(255 * (1 - fade)));
+                oc.DrawRect(_full, _dim);
+            }
+            oc.Flush();
+        }
+
+        /// <summary>Writes the latest picture's raw pixels.</summary>
+        public void WriteTo(Stream stream)
+        {
+            using var pixmap = _output.PeekPixels();
+            stream.Write(pixmap.GetPixelSpan());
+        }
+
+        public void Dispose()
+        {
+            _surface?.Dispose(); _glowSurface?.Dispose(); _glow.Dispose();
+            _dim.Dispose();
+            _output.Dispose();
         }
     }
 
@@ -261,7 +309,7 @@ public sealed class VideoStreamer : IDisposable
             foreach (var block in _soundQueue.GetConsumingEnumerable(_stop.Token))
                 _soundPipe.Write(MemoryMarshal.AsBytes(block.AsSpan()));
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { /* FFmpeg stopped, or we are stopping */ }
     }
 
     /// <summary>FFmpeg's output: the init segment once, then fragments for every TV.</summary>
@@ -277,7 +325,7 @@ public sealed class VideoStreamer : IDisposable
                 },
                 fragment => _hub.Broadcast(fragment));
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { /* FFmpeg stopped: reported below */ }
         _init.TrySetException(new IOException(_lastError ?? "FFmpeg stopped."));
         if (!_stopping && Interlocked.Exchange(ref _exited, 1) == 0) Exited?.Invoke(this);
     }
@@ -288,11 +336,16 @@ public sealed class VideoStreamer : IDisposable
         _stop.Cancel();
         _soundQueue.CompleteAdding();
         _sound?.Dispose();
-        try { _soundPipe?.Dispose(); } catch { }
-        try { _ffmpeg?.StandardInput.Close(); } catch { }
-        try { if (_ffmpeg is { HasExited: false }) _ffmpeg.Kill(); } catch { }
+        try { _soundPipe?.Dispose(); } catch { /* already broken */ }
+        try { _ffmpeg?.StandardInput.Close(); } catch { /* FFmpeg already closed it */ }
+        KillFfmpeg();
         _ffmpeg?.Dispose();
         _stop.Dispose();
+    }
+
+    private void KillFfmpeg()
+    {
+        try { if (_ffmpeg is { HasExited: false }) _ffmpeg.Kill(); } catch { /* it exited just now */ }
     }
 }
 

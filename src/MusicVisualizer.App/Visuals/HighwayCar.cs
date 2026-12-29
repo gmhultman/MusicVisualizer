@@ -90,25 +90,26 @@ internal sealed class HighwayCar
             SKMatrix.CreateScale(1f, 0.1f));
     }
 
-    /// <param name="x">Road point midway between the wheels' contact points (local origin).</param>
-    /// <param name="groundY">Screen y of that point.</param>
-    /// <param name="angle">Radians; positive = nose down.</param>
-    /// <param name="length">Bumper-to-bumper length in pixels.</param>
-    /// <param name="wheelAngle">Wheel spin in radians.</param>
-    /// <param name="squash">0..1 suspension compression after a landing (body sinks ~4% of length).</param>
+    /// <param name="X">Road point midway between the wheels' contact points (local origin).</param>
+    /// <param name="GroundY">Screen y of that point.</param>
+    /// <param name="Angle">Radians; positive = nose down.</param>
+    /// <param name="Length">Bumper-to-bumper length in pixels.</param>
+    /// <param name="WheelAngle">Wheel spin in radians.</param>
+    /// <param name="Squash">0..1 suspension compression after a landing (body sinks ~4% of length).</param>
+    public readonly record struct Pose(float X, float GroundY, float Angle, float Length, float WheelAngle, float Squash);
+
     /// <param name="glowCanvas">Low-res glow layer under the main canvas, or null when glow is off.</param>
-    public void Draw(SKCanvas canvas, SKCanvas? glowCanvas, float x, float groundY, float angle, float length,
-                     float wheelAngle, float squash, SKColor bodyColor, bool night, bool christmasTree, float scale)
+    public void Draw(SKCanvas canvas, SKCanvas? glowCanvas, in Pose pose, SKColor bodyColor, bool night, bool christmasTree)
     {
         EnsureBodyShader(bodyColor);
-        float sink = Math.Clamp(squash, 0f, 1f) * 0.04f;
+        float sink = Math.Clamp(pose.Squash, 0f, 1f) * 0.04f;
 
-        if (glowCanvas != null) DrawGlow(glowCanvas, x, groundY, angle, length, sink, night);
+        if (glowCanvas != null) DrawGlow(glowCanvas, pose, sink, night);
 
         canvas.Save();
-        canvas.Translate(x, groundY);
-        canvas.RotateRadians(angle);
-        canvas.Scale(length);
+        canvas.Translate(pose.X, pose.GroundY);
+        canvas.RotateRadians(pose.Angle);
+        canvas.Scale(pose.Length);
 
         // Soft contact shadow on the road.
         canvas.DrawOval(0, 0.004f, 0.56f, 0.05f, _shadowPaint);
@@ -162,8 +163,8 @@ internal sealed class HighwayCar
         canvas.Restore(); // body sink
 
         // ---- Wheels (stay on the road) ----
-        DrawWheel(canvas, -WheelOffset, wheelAngle);
-        DrawWheel(canvas, WheelOffset, wheelAngle);
+        DrawWheel(canvas, -WheelOffset, pose.WheelAngle);
+        DrawWheel(canvas, WheelOffset, pose.WheelAngle);
 
         canvas.Restore();
     }
@@ -221,12 +222,12 @@ internal sealed class HighwayCar
         canvas.DrawLine(0.065f, -0.38f, 0.06f, -0.432f, _stroke);
     }
 
-    private void DrawGlow(SKCanvas glow, float x, float groundY, float angle, float length, float sink, bool night)
+    private void DrawGlow(SKCanvas glow, in Pose pose, float sink, bool night)
     {
         glow.Save();
-        glow.Translate(x, groundY);
-        glow.RotateRadians(angle);
-        glow.Scale(length);
+        glow.Translate(pose.X, pose.GroundY);
+        glow.RotateRadians(pose.Angle);
+        glow.Scale(pose.Length);
         glow.Translate(0, sink);
 
         _fill.Color = night ? new SKColor(0xFF, 0xF0, 0xC0, 230) : new SKColor(0xFF, 0xF0, 0xC0, 80);

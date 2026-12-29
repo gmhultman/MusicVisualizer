@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<!--
+  Source of the public "Music Visualizer" showcase page, a Claude artifact:
+  https://claude.ai/artifact/K3t3QZ6DADSLSYuXyhbcjP
+  Not part of the app. Editing this file does not update the page: publish it to the artifact again.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Visualizer</title>
+<meta name="claude:search" content="A showcase page for Music Visualizer, a free real-time music visualizer app for Windows that turns whatever the PC is playing into animated scenes. Try it live in the browser: play a demo beat or drop in a song and watch fireworks over a city skyline, radial spokes or spectrum bars react to the music. Browse screenshots of all 14 visualizers, from fire and aquarium to a rainy window and the four seasons, and download the installer. Like Winamp or MilkDrop-style visualizations, as a desktop overlay, full screen, or streamed to a TV.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#07080f;--bg2:#0d0f1b;--card:#121526;--line:#252a44;--ink:#eef0ff;--mute:#a6abc8;--cy:#00e5ff;--pk:#ff3dcb;--vi:#b14dff}
+*{box-sizing:border-box;min-width:0}
+fieldset{margin:0;padding:0;border:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Sora,Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5.4vw,52px)}
+h2{font-size:clamp(28px,4vw,40px);margin-bottom:12px}
+h3{font-size:19px;line-height:1.25}
+p{margin:0 0 12px}
+a{color:var(--cy)}
+img{max-width:100%;display:block}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{color:var(--mute);font-size:17px;max-width:62ch}
+
+/* header + hero */
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.brand{display:flex;align-items:center;gap:10px;font:600 17px Sora,Inter,sans-serif}
+.logo{width:28px;height:28px;border-radius:8px;background:conic-gradient(from 200deg,var(--cy),#4d7cff,var(--vi),var(--pk),var(--cy))}
+.hero{padding-top:20px;background:radial-gradient(120% 70% at 50% 0%,#151a3a 0%,var(--bg) 70%)}
+.intro{display:flex;justify-content:space-between;align-items:end;gap:16px 32px;flex-wrap:wrap;margin-bottom:18px}
+.intro p{margin:10px 0 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 15px Inter,sans-serif;text-decoration:none;cursor:pointer}
+.btn:hover{border-color:#3a4170}
+.btn.main{background:var(--cy);border-color:var(--cy);color:#04121a}
+.btn.main:hover{background:#6ff1ff}
+button:focus-visible,a:focus-visible,label:focus-within,select:focus-visible{outline:3px solid var(--pk);outline-offset:2px}
+
+.stage{position:relative;border-radius:16px;overflow:hidden;background:#000;border:1px solid var(--line);aspect-ratio:16/9;max-height:66vh;width:100%;margin:0 auto}
+.stage canvas{width:100%;height:100%;display:block}
+.stage.drag{outline:3px dashed var(--cy);outline-offset:-8px}
+.start{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;padding:16px;background:radial-gradient(closest-side,rgba(0,0,0,.55),transparent)}
+.start .btn.main{min-height:54px;padding:0 26px;font-size:17px}
+.start small{color:#d6d9ee;font-size:14px}
+.start[hidden]{display:none}
+.fs{position:absolute;top:10px;right:10px;min-height:40px;padding:0 12px;font-size:13px;background:rgba(10,12,24,.7)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;margin-top:14px}
+.grp{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:flex;border:1px solid var(--line);border-radius:999px;padding:3px;background:var(--card)}
+.seg button{min-height:38px;padding:0 14px;border:0;border-radius:999px;background:none;color:var(--mute);font:600 14px Inter,sans-serif;cursor:pointer}
+.seg button[aria-pressed=true]{background:#262c4d;color:var(--ink)}
+.pals{display:flex;gap:6px;flex-wrap:wrap}
+.pals button{width:44px;height:30px;border-radius:8px;border:2px solid transparent;cursor:pointer;padding:0}
+.pals button[aria-pressed=true]{border-color:#fff}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+.now{color:var(--mute);font-size:14px;margin-top:10px;min-height:22px}
+.now b{color:var(--ink);font-weight:600}
+
+/* download */
+.dl{background:linear-gradient(90deg,#0a1f2b,#1b0f2e)}
+.dl .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px 48px;align-items:center}
+.dl ol{margin:0;padding-left:20px;color:#d6d9ee}
+.dl li{margin-bottom:6px}
+.dl .btn.main{min-height:56px;font-size:17px;padding:0 28px;margin:6px 0 12px}
+.dl .small{color:var(--mute);font-size:14px}
+@media(max-width:760px){.dl .wrap{grid-template-columns:minmax(0,1fr)}}
+
+/* gallery */
+.cat{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:34px 0 14px}
+.cat h3{font-size:22px}
+.cat span{color:var(--mute);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.card img,.card .ph{display:block;aspect-ratio:16/9;width:100%;object-fit:cover;background:#000}
+.card .ph{background:radial-gradient(circle at 22% 40%,#ff3dcb 0 3px,transparent 4px),radial-gradient(circle at 30% 55%,#b14dff 0 4px,transparent 5px),radial-gradient(circle at 70% 35%,#00e5ff 0 3px,transparent 4px),radial-gradient(circle at 62% 62%,#4d7cff 0 5px,transparent 6px),radial-gradient(circle at 48% 46%,#fff 0 2px,transparent 3px),radial-gradient(circle at 82% 58%,#ff3dcb 0 2px,transparent 3px),radial-gradient(circle at 15% 70%,#00e5ff 0 2px,transparent 3px),#05060c}
+.card div{padding:14px 16px 16px}
+.card p{color:var(--mute);font-size:15px;margin:6px 0 0}
+.tag{display:inline-block;margin-left:6px;font:600 12px Inter,sans-serif;color:#04121a;background:var(--cy);padding:2px 8px;border-radius:999px;vertical-align:2px}
+.seasons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
+.seasons figure{margin:0}
+.seasons img{border-radius:10px;aspect-ratio:16/9;object-fit:cover;width:100%}
+.seasons figcaption{color:var(--mute);font-size:14px;margin-top:6px}
+@media(max-width:700px){.seasons{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* ways */
+.ways{background:var(--bg2)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.shot{border-radius:12px;border:1px solid var(--line);overflow:hidden;background:#000}
+.ways h3{margin:16px 0 6px}
+.ways p{color:var(--mute)}
+.tv{margin-top:34px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:22px 40px;align-items:start}
+@media(max-width:860px){.tv{grid-template-columns:minmax(0,1fr)}}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}
+kbd{font:600 13px Inter,sans-serif;background:#1c2038;border:1px solid #333a60;border-bottom-width:2px;border-radius:6px;padding:1px 7px;white-space:nowrap}
+.scroll{overflow-x:auto}
+
+/* features */
+.feat{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:8px 40px;margin-top:18px}
+.feat div{padding:14px 0;border-top:1px solid var(--line)}
+.feat b{display:block;font:600 17px Sora,Inter,sans-serif;margin-bottom:4px}
+.feat span{color:var(--mute);font-size:15px}
+.pal-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.pal-row i{display:block;width:64px;height:14px;border-radius:4px}
+.keys{margin-top:34px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 40px}
+@media(max-width:760px){.keys{grid-template-columns:minmax(0,1fr)}}
+
+footer{border-top:1px solid var(--line);color:var(--mute);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+</head>
+<body>
+
+<section class="band hero">
+ <div class="wrap">
+  <header>
+   <div class="brand"><span class="logo"></span>Music Visualizer</div>
+   <a class="btn" href="#download">Download for Windows</a>
+  </header>
+  <div class="intro">
+   <div>
+    <h1>Watch your music</h1>
+    <p class="lede">A free music visualizer for Windows. It listens to whatever your PC is playing, from Spotify and YouTube to games, and turns it into animated scenes. Try three of its 14 visualizers right here.</p>
+   </div>
+  </div>
+
+  <div class="stage" id="stage">
+   <canvas id="cv" aria-label="Live music visualizer"></canvas>
+   <div class="start" id="start">
+    <button class="btn main" id="startBeat" type="button">&#9654;&nbsp; Play the demo beat</button>
+    <small>or drop a song file here</small>
+   </div>
+   <button class="btn fs" id="fs" type="button">Full screen</button>
+  </div>
+
+  <div class="bar">
+   <div class="grp">
+    <button class="btn" id="beat" type="button">&#9654; Demo beat</button>
+    <label class="btn" for="file">Choose a song<input id="file" type="file" accept="audio/*"></label>
+   </div>
+   <div class="grp">
+    <fieldset class="seg" id="views" aria-label="Visualizer"></fieldset>
+   </div>
+   <fieldset class="pals" id="pals" aria-label="Colors"></fieldset>
+  </div>
+  <div class="now" id="now">The app hears your PC's sound directly. In the browser, play the demo beat or a song file. Keys: <kbd>&larr;</kbd> <kbd>&rarr;</kbd> change visualizer, <kbd>C</kbd> changes colors.</div>
+ </div>
+</section>
+
+<section class="band dl" id="download">
+ <div class="wrap">
+  <div>
+   <h2>Get it for Windows</h2>
+   <p class="lede" style="color:#d6d9ee">Free and open source. It installs for your account only, with no admin rights, and keeps itself up to date.</p>
+   <a class="btn main" href="https://github.com/gmhultman/MusicVisualizer/releases/latest">Download the installer</a>
+   <div class="small">Windows 10 (1809 or later) or Windows 11 &middot; latest version 1.5.0</div>
+  </div>
+  <ol>
+   <li>On the release page, download <b>MusicVisualizer-win-Setup.exe</b>.</li>
+   <li>Run it. The app isn't code-signed, so Windows SmartScreen may warn you: choose <b>More info &rarr; Run anyway</b>.</li>
+   <li>Play some music. There's no setup and no audio routing.</li>
+   <li>New versions download in the background; the tray menu offers <b>Restart to update</b>.</li>
+  </ol>
+ </div>
+</section>
+
+<section class="band" id="gallery">
+ <div class="wrap">
+  <h2>14 visualizers</h2>
+  <p class="lede">From classic spectrum bars to little worlds that react to the beat. Switch off the ones you don't want, or let it cycle through them with each new song.</p>
+  <div id="cats"></div>
+  <div class="cat"><h3>Seasons</h3><span>A lakeside that follows the real calendar and clock</span></div>
+  <p class="lede">Spring blossom, summer fireflies at dusk, falling autumn leaves, winter snow under the northern lights. The music drives the wind and beats send gusts through the trees. Pick a season and time of day, or watch a whole day pass in two minutes.</p>
+  <div class="seasons" id="seasons"></div>
+ </div>
+</section>
+
+<section class="band ways">
+ <div class="wrap">
+  <h2>Watch it your way</h2>
+  <p class="lede">In a window, full screen, over your desktop while you work, or on the TV.</p>
+  <div class="two">
+   <div>
+    <div class="shot"><img src="media/overlay-strip.png" alt="The visualizer as a strip along the bottom of the desktop" loading="lazy"></div>
+    <h3>Desktop overlay</h3>
+    <p>A click-through strip along the bottom of the screen, or full screen over your windows, with adjustable opacity. You keep working underneath. <kbd>Ctrl+Alt+V</kbd> switches it on and off from anywhere.</p>
+   </div>
+   <div>
+    <div class="shot"><img src="media/overlay-full.png" alt="Full-screen click-through overlay over open windows" loading="lazy"></div>
+    <h3>Idle mode</h3>
+    <p>After a few minutes without keyboard or mouse, the visualizer fills your main monitor and the others go dark, until you move. It stays out of the way of games, videos and presentations, and keeps the screen awake only while music plays.</p>
+   </div>
+  </div>
+  <div class="tv">
+   <div>
+    <h3 style="margin-top:0">Stream to TV</h3>
+    <p>Turn it on from the tray menu, then open the address it shows, like <code>http://192.168.1.20:8765</code>, in your TV's web browser: a smart TV, a Fire TV's Silk browser, or a phone. Nothing to install on the TV. The PC draws the visualizer and sends it with the music as ordinary video, so picture and sound stay in sync.</p>
+    <p>The TV keeps its own show, with its own visualizers, colors and auto-cycle. The PC and TV need to be on the same home network.</p>
+   </div>
+   <div class="scroll">
+    <table>
+     <thead><tr><th>TV remote</th><th>Menu closed</th><th>Menu open</th></tr></thead>
+     <tbody>
+      <tr><td><b>Up</b></td><td>Open the menu</td><td>Move up</td></tr>
+      <tr><td><b>Down</b></td><td>Next visualizer</td><td>Move down</td></tr>
+      <tr><td><b>OK</b></td><td>Pause or play the music</td><td>Tick a visualizer; <b>Done</b> closes</td></tr>
+      <tr><td><b>Left / Right</b></td><td>Previous or next song</td><td>Change colors, auto-cycle, shuffle</td></tr>
+     </tbody>
+    </table>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="features">
+ <div class="wrap">
+  <h2>Everything else it does</h2>
+  <div class="feat">
+   <div><b>Hears everything</b><span>Captures your default speakers or headphones and follows you when you switch outputs. Or listen to a microphone for live music in the room.</span></div>
+   <div><b>8 palettes, plus your own</b><span>Make custom palettes of 2 to 6 colors, and add an optional glow.</span><div class="pal-row" id="palRow"></div></div>
+   <div><b>Auto-cycle</b><span>Change visualizer or colors every few minutes or on each new song, in order or shuffled. It knows when Spotify or your browser starts a new track.</span></div>
+   <div><b>Pick your favorites</b><span>Switch off visualizers you don't want and they're hidden everywhere, including cycling.</span></div>
+   <div><b>Tray icon</b><span>Pick a visualizer, palette or overlay layout from the tray menu, even while it's an overlay.</span></div>
+   <div><b>Remembers you</b><span>Your visualizer, colors, window position and every setting come back next time.</span></div>
+  </div>
+  <div class="keys">
+   <div class="scroll">
+    <table>
+     <thead><tr><th>Hotkeys that work anywhere</th><th>Action</th></tr></thead>
+     <tbody>
+      <tr><td><kbd>Ctrl+Alt+V</kbd></td><td>Overlay on or off</td></tr>
+      <tr><td><kbd>Ctrl+Alt+N</kbd></td><td>Next visualizer</td></tr>
+      <tr><td><kbd>Ctrl+Alt+C</kbd></td><td>Next color palette</td></tr>
+     </tbody>
+    </table>
+   </div>
+   <div class="scroll">
+    <table>
+     <thead><tr><th>In the window</th><th>Action</th></tr></thead>
+     <tbody>
+      <tr><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd> <kbd>Space</kbd></td><td>Previous or next visualizer</td></tr>
+      <tr><td><kbd>C</kbd> &middot; <kbd>G</kbd></td><td>Next palette &middot; glow</td></tr>
+      <tr><td><kbd>F11</kbd> &middot; <kbd>O</kbd> &middot; <kbd>S</kbd></td><td>Full screen &middot; overlay &middot; settings</td></tr>
+     </tbody>
+    </table>
+   </div>
+  </div>
+ </div>
+</section>
+
+<footer class="band">
+ <div class="wrap">
+  <span>Music Visualizer is open source under the MIT license. Built with .NET 8, NAudio and SkiaSharp.</span>
+  <a href="https://github.com/gmhultman/MusicVisualizer">Source code on GitHub</a>
+ </div>
+</footer>
+
+<script>
+{
+// ---------------------------------------------------------------- data
+const PALETTES = [
+ ["Neon","#00E5FF","#4D7CFF","#B14DFF","#FF3DCB"],
+ ["Sunset","#FFB347","#FF6B6B","#E84393","#7B2FF7"],
+ ["Aurora","#2BFFA3","#1DE9B6","#00B0FF","#6C5CE7"],
+ ["Fire","#FF1E1E","#FF6A00","#FFB700","#FFF27A"],
+ ["Ice","#E8FBFF","#9BE7FF","#3FA9F5","#2E5BFF"],
+ ["Rainbow","#FF3B3B","#FFA63B","#F5F53B","#3BFF6B","#3BC4FF","#8A3BFF"],
+ ["Christmas","#E8263A","#FFC23D","#2ECC71","#E8263A"],
+ ["Candy Cane","#FF2E4D","#FFE3E8","#FF2E4D","#FFFFFF"]
+].map(([name,...hex])=>{const c=hex.map(h=>[1,3,5].map(i=>Number.parseInt(h.slice(i,i+2),16)));return{name,hex,c,w:c.concat(c.slice(0,-1).reverse())}});
+
+const CATS = [
+ ["Abstract","Shapes that move with the sound",[
+  ["Bars","bars","Classic spectrum bars with peak caps and a floor reflection.",1],
+  ["Radial","radial","Spectrum spokes radiating from a bass-pulsing core, slowly rotating.",1],
+  ["Particles","","Bursts on every beat, colored by the frequency band that spawned them."],
+  ["Sphere","sphere","A 3D globe of glowing points that bulges with the music, circled by orbit rings."]]],
+ ["Nature","Fire, land and weather",[
+  ["Fire","fire","A wall of flames that rises with the music and throws embers on beats."],
+  ["Terrain","terrain","A 3D synthwave landscape built ridge by ridge from the spectrum."],
+  ["Rain","rain","Rain on the window of a cozy room. Strong beats bring lightning; in quiet moments the glass fogs up and a cat watches the drops."]]],
+ ["Scenes","Little worlds that dance along",[
+  ["Fireworks","fireworks","Fireworks over a city skyline on a river, each burst landing on the beat.",1],
+  ["Space","space","A starfighter cruises past planets and warps on the drops. When it gets intense, enemy ships warp in for a dogfight."],
+  ["Dance Disaster","dance-disaster","A stick figure dances while the room falls apart around it, then sweeps up when the music calms down."],
+  ["Aquarium","aquarium","Fish that dart on the beat, swaying kelp, pulsing jellyfish and a treasure chest that bursts with bubbles."],
+  ["Highway","highway-fullscreen","A car drives over hills generated live from the music, catching air off the crests."],
+  ["Fireplace","fireplace","A cozy log-cabin Christmas scene with flames, swinging stockings and twinkling lights."]]]
+];
+const SEASONS=[["spring","Spring: blossom and wildflowers"],["summer","Summer evening: fireflies"],["fall","Fall: leaves blow away"],["winter","Winter night: snow and aurora"]];
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.codePointAt(0)};`);
+function cardHtml([title,img,text,live]){
+ const pic=img?`<img src="media/${img}.png" alt="${esc(title)} visualizer" loading="lazy">`:'<span class="ph" role="img" aria-label="Particles"></span>';
+ const tag=live?'<span class="tag">Try it above</span>':'';
+ return `<article class="card">${pic}<div><h3>${title}${tag}</h3><p>${text}</p></div></article>`;
+}
+function categoryHtml([name,sub,items]){
+ const cards=items.map(cardHtml).join('');
+ return `<div class="cat"><h3>${name}</h3><span>${sub}</span></div><div class="grid">${cards}</div>`;
+}
+document.getElementById('cats').innerHTML=CATS.map(categoryHtml).join('');
+document.getElementById('seasons').innerHTML=SEASONS.map(([s,c])=>`<figure><img src="media/seasons-${s}.png" alt="${c}" loading="lazy"><figcaption>${c}</figcaption></figure>`).join('');
+document.getElementById('palRow').innerHTML=PALETTES.map(p=>`<i title="${p.name}" style="background:linear-gradient(90deg,${p.hex.join(',')})"></i>`).join('');
+
+// ---------------------------------------------------------------- helpers
+const rnd=Math.random, clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+const rgb=c=>`rgb(${Math.trunc(c[0])},${Math.trunc(c[1])},${Math.trunc(c[2])})`;
+const rgba=(c,a)=>`rgba(${Math.trunc(c[0])},${Math.trunc(c[1])},${Math.trunc(c[2])},${a})`;
+function sample(cols,t){t=clamp(t,0,1)*(cols.length-1);const i=Math.min(Math.trunc(t),cols.length-2);return mix(cols[i],cols[i+1],t-i)}
+const int32=v=>Math.imul(v,1); // wraps around, unlike Math.trunc
+function seeded(s){s=int32(s);return()=>{s=int32(s+0x6D2B79F5);let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+// ---------------------------------------------------------------- audio
+let ac=null, an=null, bins=null, master=null, audioEl=null, mediaSrc=null;
+let mode='idle'; // idle | beat | song
+const now=document.getElementById('now'), beatBtn=document.getElementById('beat'), startOv=document.getElementById('start');
+function ensureAudio(){
+ if(ac) return;
+ ac=new (globalThis.AudioContext||globalThis.webkitAudioContext)();
+ an=ac.createAnalyser(); an.fftSize=2048; an.smoothingTimeConstant=0.55;
+ bins=new Uint8Array(an.frequencyBinCount);
+ master=ac.createGain(); master.gain.value=0.55; master.connect(an); an.connect(ac.destination);
+}
+// demo beat: a small synth loop scheduled ahead of time
+let noiseBuf=null, beatTimer=null, nextT=0, step=0;
+const BPM=120, SPB=60/BPM/4;
+const BASS=[55,43.65,65.41,49]; // A F C G
+const CHORDS=[[440,523.25,659.25],[349.23,440,523.25],[392,523.25,659.25],[392,493.88,587.33]];
+function noise(){
+ if(noiseBuf) return noiseBuf;
+ noiseBuf=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);
+ const d=noiseBuf.getChannelData(0);
+ for(let i=0;i<d.length;i++) d[i]=rnd()*2-1;
+ return noiseBuf;
+}
+function env(g,t,a,peak,dec){g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(peak,t+a);g.gain.exponentialRampToValueAtTime(0.0001,t+a+dec)}
+function kick(t){const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(42,t+0.15);env(g,t,0.003,1,0.35);o.connect(g).connect(master);o.start(t);o.stop(t+0.4)}
+function hiss(t,freq,peak,dec,type){const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noise();f.type=type||'highpass';f.frequency.value=freq;env(g,t,0.002,peak,dec);s.connect(f).connect(g).connect(master);s.start(t,rnd()*0.5);s.stop(t+dec+0.05)}
+function tone(t,freq,type,peak,dec,cut){const o=ac.createOscillator(),f=ac.createBiquadFilter(),g=ac.createGain();o.type=type;o.frequency.value=freq;f.type='lowpass';f.frequency.value=cut;env(g,t,0.005,peak,dec);o.connect(f).connect(g).connect(master);o.start(t);o.stop(t+dec+0.05)}
+function schedule(){
+ while(nextT<ac.currentTime+0.12){
+  const s=step%16, bar=(step>>4)%4;
+  playDrums(s,bar,nextT); playNotes(s,bar,nextT);
+  nextT+=SPB; step++;
+ }
+}
+function playDrums(s,bar,t){
+ if(s%4===0||(s===14&&bar===3)) kick(t);
+ if(s===4||s===12){hiss(t,1500,0.55,0.18,'bandpass');tone(t,190,'triangle',0.25,0.1,2000)}
+ if(s%2===1) hiss(t,7000,0.16,0.04);
+ if(s===14) hiss(t,6000,0.14,0.25);
+ if(s===0&&bar===0&&step>0) hiss(t,3000,0.4,1.4);
+}
+function playNotes(s,bar,t){
+ const ch=CHORDS[bar];
+ if([0,3,6,8,10,11,14].includes(s)) tone(t,BASS[bar]*(s===10?2:1),'sawtooth',0.32,0.22,520);
+ if(s%2===0) tone(t,ch[(s/2)%3]*(s>=8?2:1),'triangle',0.08,0.3,4000);
+ if(s===0) ch.forEach(f=>tone(t,f/2,'sawtooth',0.035,SPB*15,1400));
+}
+function startBeat(){
+ ensureAudio(); ac.resume();
+ if(audioEl) audioEl.pause();
+ if(beatTimer) return;
+ nextT=ac.currentTime+0.05; step=0; beatTimer=setInterval(schedule,25); schedule();
+ mode='beat'; beatBtn.innerHTML='&#9632; Stop beat'; startOv.hidden=true;
+ now.innerHTML='Playing the <b>demo beat</b>. Choose a song to hear your own music.';
+}
+function stopBeat(){if(beatTimer){clearInterval(beatTimer);beatTimer=null}beatBtn.innerHTML='&#9654; Demo beat';if(mode==='beat')mode='idle'}
+beatBtn.addEventListener('click',()=>beatTimer?stopBeat():startBeat());
+document.getElementById('startBeat').addEventListener('click',startBeat);
+function playFile(f){
+ if(!f) return;
+ if(!/^audio\//.test(f.type)&&!/\.(mp3|wav|ogg|m4a|flac|aac|opus|webm)$/i.test(f.name)){now.textContent='That file isn\'t a song. Try an MP3, WAV or similar.';return}
+ ensureAudio(); ac.resume(); stopBeat();
+ if(!audioEl){audioEl=new Audio();mediaSrc=ac.createMediaElementSource(audioEl);mediaSrc.connect(master);
+  audioEl.addEventListener('ended',()=>{mode='idle';now.textContent='Song finished. Play another or the demo beat.'})}
+ if(audioEl.src) URL.revokeObjectURL(audioEl.src);
+ audioEl.src=URL.createObjectURL(f);
+ audioEl.play().then(()=>{mode='song';startOv.hidden=true;now.innerHTML='';const b=document.createElement('b');b.textContent=f.name.replace(/\.[^.]+$/,'');now.append('Playing ',b,' ');const p=document.createElement('button');p.className='btn';p.style.minHeight='34px';p.textContent='Pause';p.onclick=()=>{if(audioEl.paused){audioEl.play();mode='song';p.textContent='Pause'}else{audioEl.pause();mode='idle';p.textContent='Play'}};now.append(p)})
+  .catch(()=>{now.textContent='The browser couldn\'t play that file.'});
+}
+const fileIn=document.getElementById('file');
+fileIn.addEventListener('change',()=>{playFile(fileIn.files[0]);fileIn.value=''});
+const stage=document.getElementById('stage');
+['dragenter','dragover'].forEach(e=>stage.addEventListener(e,ev=>{ev.preventDefault();stage.classList.add('drag')}));
+['dragleave','drop'].forEach(e=>stage.addEventListener(e,ev=>{ev.preventDefault();stage.classList.remove('drag')}));
+stage.addEventListener('drop',ev=>playFile(ev.dataTransfer.files[0]));
+document.getElementById('fs').addEventListener('click',()=>{try{document.fullscreenElement?document.exitFullscreen():stage.requestFullscreen().catch(()=>{})}catch{/* full screen isn't available here */}});
+
+// ---------------------------------------------------------------- analysis: bands, peaks, bass/mid/treble, beats
+const N=48;
+const F={bands:new Float32Array(N),peaks:new Float32Array(N),bass:0,mid:0,treble:0,level:0,pulse:0,beat:false,strength:0};
+let bassAvg=0.2, sinceBeat=1, idleT=0, nextIdleBeat=0.4;
+const edges=[]; for(let i=0;i<=N;i++) edges.push(40*Math.pow(16000/40,i/N));
+function readBands(dt){
+ an.getByteFrequencyData(bins);
+ const hz=ac.sampleRate/an.fftSize;
+ for(let i=0;i<N;i++){
+  const a=Math.floor(edges[i]/hz), b=Math.max(a+1,Math.floor(edges[i+1]/hz));
+  let m=0;
+  for(let k=a;k<b&&k<bins.length;k++) m=Math.max(m,bins[k]);
+  const v=clamp(Math.pow(m/255,1.6)*(1+i/N*0.6),0,1);
+  const speed=v>F.bands[i]?0.6:Math.min(1,dt*9); // jump up, fall back slowly
+  F.bands[i]+=(v-F.bands[i])*speed;
+ }
+}
+function idleBands(dt){
+ idleT+=dt;
+ for(let i=0;i<N;i++){const v=0.08+0.07*Math.sin(idleT*1.3+i*0.35)+0.05*Math.sin(idleT*2.1-i*0.2);F.bands[i]+=(v-F.bands[i])*Math.min(1,dt*4)}
+}
+function bandAvg(a,b){
+ let s=0;
+ for(let i=a;i<b;i++) s+=F.bands[i];
+ return s/(b-a);
+}
+function findBeat(dt){
+ if(F.bass>bassAvg*1.28+0.04&&sinceBeat>0.2){F.beat=true;F.strength=clamp((F.bass-bassAvg)/(bassAvg+0.15)*1.1,0,1);sinceBeat=0}
+ bassAvg+=(F.bass-bassAvg)*Math.min(1,dt*1.5);
+}
+function idleBeat(dt){
+ F.level=Math.max(F.level,0.15);
+ nextIdleBeat-=dt;
+ if(nextIdleBeat<=0){F.beat=true;F.strength=0.15+0.25*rnd();nextIdleBeat=0.9+0.8*rnd()}
+}
+function analyse(dt){
+ F.beat=false; sinceBeat+=dt;
+ const live=mode!=='idle'&&an;
+ if(live) readBands(dt); else idleBands(dt);
+ F.bass=bandAvg(0,9); F.mid=bandAvg(9,30); F.treble=bandAvg(30,N); F.level=bandAvg(0,N);
+ for(let i=0;i<N;i++) F.peaks[i]=Math.max(F.bands[i],F.peaks[i]-dt*0.35);
+ if(live) findBeat(dt); else idleBeat(dt);
+ F.pulse=F.beat?1:Math.max(0,F.pulse-dt*4);
+}
+
+// ---------------------------------------------------------------- visualizers
+const cv=document.getElementById('cv'), g=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+const ro=new ResizeObserver(()=>{DPR=Math.min(2,globalThis.devicePixelRatio||1);W=cv.width=Math.max(1,Math.trunc(cv.clientWidth*DPR));H=cv.height=Math.max(1,Math.trunc(cv.clientHeight*DPR));fw.key='';if(reduced&&mode==='idle')draw(0)});
+ro.observe(cv);
+
+const bars={name:'Bars',draw(pal){
+ g.fillStyle='#000';g.fillRect(0,0,W,H);
+ const base=H*0.74, gap=Math.max(1,W/N*0.22), bw=W/N-gap, maxH=H*0.66;
+ for(let i=0;i<N;i++){
+  const x=i*(bw+gap)+gap/2, h=Math.max(2*DPR,F.bands[i]*maxH), c=sample(pal.c,i/(N-1));
+  const gr=g.createLinearGradient(0,base-h,0,base); gr.addColorStop(0,rgb(mix(c,[255,255,255],0.25))); gr.addColorStop(1,rgb(c));
+  g.fillStyle=gr; g.fillRect(x,base-h,bw,h);
+  g.globalAlpha=0.22; g.fillStyle=rgb(c); g.fillRect(x,base+2*DPR,bw,h*0.35); g.globalAlpha=1;
+  const py=base-F.peaks[i]*maxH-4*DPR; g.fillStyle='rgba(255,255,255,.85)'; g.fillRect(x,py,bw,2.5*DPR);
+ }
+ const fade=g.createLinearGradient(0,base,0,H); fade.addColorStop(0,'rgba(0,0,0,0.1)'); fade.addColorStop(1,'#000'); g.fillStyle=fade; g.fillRect(0,base,W,H-base);
+}};
+
+const SPOKES=N*2, SPOKE_STEP=Math.PI*2/SPOKES;
+const spokeBand=j=>j<N?j:SPOKES-1-j, spokeAngle=j=>j*SPOKE_STEP-Math.PI/2;
+const radial={name:'Radial',rot:0,
+ draw(pal,dt){
+  g.fillStyle='#000';g.fillRect(0,0,W,H);
+  const cx=W/2,cy=H/2,size=Math.min(W,H);
+  this.rot+=dt*(0.12+F.mid*0.5);
+  const r0=size*0.17*(1+0.14*F.bass+0.1*F.pulse), maxLen=size*0.3;
+  const sw=Math.max(1.5*DPR,Math.PI*2*r0/SPOKES*0.55);
+  g.save(); g.translate(cx,cy); g.rotate(this.rot); g.lineCap='round';
+  g.globalCompositeOperation='lighter'; g.lineWidth=sw*2.6; this.spokes(pal,r0+sw,maxLen,c=>rgba(c,0.18)); // glow
+  g.globalCompositeOperation='source-over'; g.lineWidth=sw; this.spokes(pal,r0+sw,maxLen,rgb);
+  this.peakDots(r0+sw*2.2,maxLen,Math.max(1.2*DPR,sw*0.35));
+  g.restore();
+  this.core(pal,cx,cy,r0);
+ },
+ spokes(pal,rs,maxLen,paint){
+  for(let j=0;j<SPOKES;j++){
+   const len=Math.max(1.5*DPR,F.bands[spokeBand(j)]*maxLen), a=spokeAngle(j), co=Math.cos(a), si=Math.sin(a);
+   g.strokeStyle=paint(sample(pal.w,j/SPOKES));
+   g.beginPath(); g.moveTo(co*rs,si*rs); g.lineTo(co*(rs+len),si*(rs+len)); g.stroke();
+  }
+ },
+ peakDots(r,maxLen,dotR){
+  g.fillStyle='rgba(255,255,255,.82)';
+  for(let j=0;j<SPOKES;j++){
+   const peak=F.peaks[spokeBand(j)]; if(peak<0.02)continue;
+   const a=spokeAngle(j), d=r+peak*maxLen;
+   g.beginPath(); g.arc(Math.cos(a)*d,Math.sin(a)*d,dotR,0,7); g.fill();
+  }
+ },
+ core(pal,cx,cy,r0){
+  const inner=sample(pal.c,0.15), outer=sample(pal.c,0.85);
+  const rg=g.createRadialGradient(cx,cy,0,cx,cy,r0); rg.addColorStop(0,rgba(inner,(90+120*F.pulse)/255)); rg.addColorStop(0.75,rgba(outer,40/255)); rg.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=rg; g.beginPath(); g.arc(cx,cy,r0,0,7); g.fill();
+  g.strokeStyle=`rgba(255,255,255,${(70+170*F.pulse)/255})`; g.lineWidth=(1.5+3*F.pulse)*DPR; g.beginPath(); g.arc(cx,cy,r0*0.92,0,7); g.stroke();
+ }};
+
+// Fireworks: port of FireworksVisualizer.cs
+const MAX=3200, MS=16, MF=12;
+const S={x:new Float32Array(MAX),y:new Float32Array(MAX),vx:new Float32Array(MAX),vy:new Float32Array(MAX),life:new Float32Array(MAX),max:new Float32Array(MAX),size:new Float32Array(MAX),drag:new Float32Array(MAX),grav:new Float32Array(MAX),trail:new Float32Array(MAX),tw:new Uint8Array(MAX),col:new Array(MAX)};
+const rx=new Float32Array(MAX*4); // reflection segments
+let nextS=0;
+const sh=Array.from({length:MS},()=>({on:false,x:0,y:0,vx:0,vy:0,sy:0,apex:1,debt:0}));
+const fl=Array.from({length:MF},()=>({t:0,x:0,y:0,r:0,c:[255,255,255],s:0})); let nextF=0;
+// Adds a row of buildings to c's path. R is the seeded generator; lit windows go into wins, if given.
+function skyline(c,L,R,{minH,maxH,minW,maxW,antennas},wins){
+ const cell=Math.max(3,L.unit*0.009);
+ c.beginPath(); c.moveTo(0,L.hz);
+ let x=0;
+ while(x<W){
+  const bw=W*(minW+(maxW-minW)*R()), ctr=1-Math.abs((x+bw/2)/W-0.5)*1.1, bh=L.hz*(minH+(maxH-minH)*R()*(0.5+0.5*ctr)), top=L.hz-bh;
+  c.lineTo(x,top);
+  if(antennas&&bh>L.hz*maxH*0.7&&R()<0.5) antenna(c,x+bw*(0.3+0.4*R()),Math.max(1,bw*0.06),top,top-bh*0.25);
+  c.lineTo(x+bw,top); c.lineTo(x+bw,L.hz);
+  if(wins) lightWindows(R,x,bw,top,L.hz,cell,wins);
+  x+=bw;
+ }
+ c.lineTo(W,L.hz); c.closePath();
+}
+function antenna(c,x,hw,base,tip){c.lineTo(x-hw,base);c.lineTo(x-hw,tip);c.lineTo(x+hw,tip);c.lineTo(x+hw,base)}
+function lightWindows(R,x,bw,top,hz,cell,wins){
+ for(let wy=top+cell;wy<hz-cell;wy+=cell*1.6){
+  for(let wx=x+cell*0.7;wx<x+bw-cell*0.7;wx+=cell*1.4){
+   if(R()<0.13) wins.push([wx,wy,cell*0.55,cell*0.7]);
+  }
+ }
+}
+// A soft round glow, fading from color c at alpha a to nothing at radius r.
+function glow(x,y,r,c,a){
+ const gg=g.createRadialGradient(x,y,0,x,y,r); gg.addColorStop(0,rgba(c,a)); gg.addColorStop(1,rgba(c,0));
+ g.fillStyle=gg; g.beginPath(); g.arc(x,y,r,0,7); g.fill();
+}
+const WHITE=[255,255,255];
+// which burst a random 0..1 picks: the first entry whose limit is above it
+const SMALL_BURSTS=[[0.4,'willow'],[0.75,'peony'],[1,'glitter']];
+const BIG_BURSTS=[[0.26,'peony'],[0.46,'chrys'],[0.6,'ring'],[0.74,'willow'],[0.87,'palm'],[1,'glitter']];
+const ROUND_BURSTS={
+ peony:{drag:2.4,life:1.1,size:1,trail:0.045,tw:false},
+ chrys:{drag:1.8,life:1.6,size:1,trail:0.09,tw:false},
+ glitter:{drag:2,life:1.7,size:0.9,trail:0.045,tw:true}
+};
+const fw={name:'Fireworks',key:'',cool:0,time:0,sky:null,city:null,
+ layout(){const strip=H<W*0.35,hz=H*(strip?0.86:0.8),unit=strip?H:Math.min(W,H),top=H*(strip?0.04:0.06);return{strip,hz,unit,skyH:hz-top,shellG:(hz-top)*1.3,sparkG:unit*0.15,burstR:unit*(strip?0.42:0.24)}},
+ backdrop(L,pal){
+  const key=W+'x'+H+pal.name; if(key===this.key)return;
+  this.key=key;
+  const R=seeded(7);
+  const sky=this.sky=document.createElement('canvas'); sky.width=W; sky.height=H; let c=sky.getContext('2d');
+  const tint=mix([10,12,30],sample(pal.c,0.8).map(v=>v*0.2),0.55);
+  let gr=c.createLinearGradient(0,0,0,L.hz); gr.addColorStop(0,'rgb(3,4,12)'); gr.addColorStop(0.55,'rgb(6,8,22)'); gr.addColorStop(1,rgb(tint));
+  c.fillStyle=gr; c.fillRect(0,0,W,H);
+  const stars=Math.trunc(W*L.hz/(9000*DPR*DPR));
+  for(let i=0;i<stars;i++){const y=L.hz*0.85*R()*R();c.fillStyle=`rgba(220,228,255,${(60+130*R())/255})`;c.beginPath();c.arc(W*R(),y,(0.5+R()*0.9)*Math.max(1,DPR*0.7),0,7);c.fill()}
+  const city=this.city=document.createElement('canvas'); city.width=W; city.height=H; c=city.getContext('2d');
+  skyline(c,L,R,{minH:0.07,maxH:0.2,minW:0.025,maxW:0.06,antennas:false},null); c.fillStyle=rgb(mix([12,13,28],sample(pal.c,0.3),0.04)); c.fill();
+  const wins=[]; skyline(c,L,R,{minH:0.03,maxH:0.14,minW:0.02,maxW:0.05,antennas:true},wins);
+  c.fillStyle='rgb(5,6,13)'; c.fill();
+  for(const [x,y,w,h] of wins){c.fillStyle=`rgba(255,${Math.trunc(190+30*R())},${Math.trunc(110+50*R())},${(90+110*R())/255})`;c.fillRect(x,y,w,h)}
+  gr=c.createLinearGradient(0,L.hz,0,H); gr.addColorStop(0,'rgb(8,10,24)'); gr.addColorStop(1,'rgb(2,3,8)'); c.fillStyle=gr; c.fillRect(0,L.hz,W,H-L.hz);
+  const k=(H-L.hz)/L.hz*0.95*2.2;
+  c.save(); c.beginPath(); c.rect(0,L.hz,W,H-L.hz); c.clip(); c.translate(0,L.hz); c.scale(1,-k); c.translate(0,-L.hz); c.drawImage(city,0,0,W,L.hz,0,0,W,L.hz); c.restore();
+  c.fillStyle='rgba(2,3,8,0.6)'; c.fillRect(0,L.hz,W,H-L.hz);
+  c.strokeStyle='rgba(255,200,120,0.16)'; c.lineWidth=Math.max(1,L.unit*0.003); c.lineCap='round';
+  for(const [x,y,w,h] of wins){
+   const ry=L.hz+(L.hz-(y+h/2))*k; if(ry>H)continue;
+   const dx=(R()-0.5)*L.unit*0.004;
+   c.beginPath(); c.moveTo(x+w/2+dx,ry-L.unit*0.006); c.lineTo(x+w/2+dx,ry+L.unit*0.006); c.stroke();
+  }
+  c.fillStyle='rgba(40,46,80,0.43)'; c.fillRect(0,L.hz-0.5,W,Math.max(1,L.unit*0.002));
+ },
+ // look is shared by many sparks: {size,drag,grav,trail,col,tw}
+ spawn(x,y,vx,vy,life,look){
+  const i=nextS; nextS=(nextS+1)%MAX;
+  S.x[i]=x; S.y[i]=y; S.vx[i]=vx; S.vy[i]=vy; S.life[i]=life; S.max[i]=life;
+  S.size[i]=look.size; S.drag[i]=look.drag; S.grav[i]=look.grav; S.trail[i]=look.trail; S.col[i]=look.col; S.tw[i]=look.tw?1:0;
+ },
+ sphere(){const z=rnd()*2-1,a=rnd()*Math.PI*2,r=Math.sqrt(1-z*z);return[Math.cos(a)*r,Math.sin(a)*r]},
+ launch(L){
+  const s=sh.find(s=>!s.on);
+  if(!s) return;
+  const apex=L.skyH*(L.strip?0.45+0.45*rnd():0.55+0.4*rnd());
+  Object.assign(s,{on:true,x:W*(0.1+0.8*rnd()),y:L.hz,sy:L.hz,apex,vy:-Math.sqrt(2*L.shellG*apex),vx:(rnd()-0.5)*W*0.04,debt:0});
+ },
+ detonate(L,pal,x,y,st){
+  const sc=L.unit/600, size=Math.max(1,1.7*sc)*(L.strip?0.8:1), rad=L.burstR*(0.45+0.55*st);
+  const count=Math.trunc((L.strip?40:70)+(L.strip?70:130)*st);
+  const p=mix(sample(pal.c,rnd()),WHITE,0.15), q=mix(sample(pal.c,rnd()),WHITE,0.15), two=rnd()<0.4;
+  const b={x,y,size,rad,count,p,two,P:rgb(p),Q:rgb(q)};
+  const r=rnd(), kind=(st<0.4?SMALL_BURSTS:BIG_BURSTS).find(([limit])=>r<limit)[1];
+  if(kind==='ring') this.ringBurst(b);
+  else if(kind==='willow') this.willowBurst(b);
+  else if(kind==='palm') this.palmBurst(b);
+  else this.roundBurst(b,ROUND_BURSTS[kind]);
+  const f=fl[nextF]; nextF=(nextF+1)%MF; Object.assign(f,{x,y,r:rad*1.3,c:p,s:st,t:1});
+ },
+ roundBurst(b,shape){
+  const {drag,trail,tw}=shape, sp=b.rad*drag;
+  const outer={size:b.size*shape.size,drag,grav:1,trail,col:tw?rgb(mix(b.p,WHITE,0.45)):b.P,tw}, inner={...outer,col:b.Q};
+  for(let i=0;i<b.count;i++){
+   const [dx,dy]=this.sphere(), v=sp*(0.92+0.12*rnd());
+   this.spawn(b.x,b.y,dx*v,dy*v,shape.life+0.6*rnd(),b.two&&Math.hypot(dx,dy)<0.55?inner:outer);
+  }
+ },
+ ringBurst(b){
+  const tilt=0.3+0.7*rnd(), turn=rnd()*Math.PI*2, cr=Math.cos(turn), sr=Math.sin(turn), drag=2.4, sp=b.rad*drag, n=Math.trunc(b.count*3/4);
+  const ring={size:b.size*1.1,drag,grav:1,trail:0.05,col:b.P,tw:false}, middle={size:b.size,drag,grav:1,trail:0.04,col:b.Q,tw:false};
+  for(let i=0;i<n;i++){
+   const a=i*Math.PI*2/n, ex=Math.cos(a), ey=Math.sin(a)*tilt;
+   this.spawn(b.x,b.y,(ex*cr-ey*sr)*sp,(ex*sr+ey*cr)*sp,1.2+0.4*rnd(),ring);
+  }
+  for(let i=0;i<b.count/4;i++){const [dx,dy]=this.sphere();this.spawn(b.x,b.y,dx*sp*0.3,dy*sp*0.3,0.9+0.4*rnd(),middle)}
+ },
+ willowBurst(b){
+  const drag=1.5, sp=b.rad*drag*0.8;
+  const steady={size:b.size*0.85,drag,grav:1.8,trail:0.1,col:rgb(mix(b.p,[255,200,110],0.65)),tw:false}, twinkling={...steady,tw:true};
+  for(let i=0;i<b.count*4/5;i++){
+   const [dx,dy]=this.sphere(), v=sp*(0.9+0.15*rnd());
+   this.spawn(b.x,b.y,dx*v,dy*v,2.4+0.9*rnd(),rnd()<0.3?twinkling:steady);
+  }
+ },
+ palmBurst(b){
+  const arms=6+Math.trunc(rnd()*4), drag=1.6, sp=b.rad*drag*1.1, off=rnd()*Math.PI*2;
+  const arm={size:b.size*1.4,drag,grav:1.4,trail:0.16,col:b.P,tw:false}, tip={...arm,col:rgb(mix(b.p,WHITE,0.35))};
+  const middle={size:b.size*0.8,drag:2.2,grav:1,trail:0.03,col:b.Q,tw:true};
+  for(let a=0;a<arms;a++){
+   const ang=off+a*Math.PI*2/arms+(rnd()-0.5)*0.25, dx=Math.cos(ang), dy=Math.sin(ang);
+   for(let k=0;k<10;k++){const v=sp*(0.5+0.05*k+0.05*rnd());this.spawn(b.x,b.y,dx*v,dy*v,1.5+0.6*rnd(),k>6?tip:arm)}
+  }
+  for(let i=0;i<b.count/4;i++){const [dx,dy]=this.sphere();this.spawn(b.x,b.y,dx*sp*0.45,dy*sp*0.45,1.2+0.8*rnd(),middle)}
+ },
+ draw(pal,dt){
+  const L=this.layout(); this.time+=dt; this.backdrop(L,pal);
+  this.launchShells(L,dt);
+  if(F.beat) this.burstOnBeat(L,pal);
+  this.moveShells(L,pal,dt);
+  g.globalCompositeOperation='source-over'; g.drawImage(this.sky,0,0);
+  g.globalCompositeOperation='lighter'; g.lineCap='round';
+  const reflected=this.drawSparks(L,dt);
+  g.globalAlpha=1;
+  this.drawShells(L);
+  g.globalCompositeOperation='source-over'; g.drawImage(this.city,0,0);
+  // reflections and flashes on top
+  g.globalCompositeOperation='lighter';
+  this.drawReflections(reflected);
+  g.globalAlpha=1;
+  this.drawFlashes(dt);
+  g.globalCompositeOperation='source-over';
+ },
+ launchShells(L,dt){
+  this.cool-=dt;
+  const inFlight=sh.filter(s=>s.on).length, want=F.level<0.02?0:1.5+3*F.level+2*F.bass;
+  if(inFlight<want&&this.cool<=0){this.launch(L);this.cool=0.1+0.25*rnd()}
+ },
+ // the shell closest to the top of its climb, if any is over halfway
+ ripestShell(){
+  let best=null, most=0.55;
+  for(const s of sh){
+   const climbed=s.on?(s.sy-s.y)/s.apex:0;
+   if(climbed>most){most=climbed;best=s}
+  }
+  return best;
+ },
+ burstOnBeat(L,pal){
+  const st=0.45+0.55*F.strength, n=F.strength>0.8?2:1;
+  for(let i=0;i<n;i++){
+   const s=this.ripestShell();
+   if(s){s.on=false;this.detonate(L,pal,s.x,s.y,st)}
+   else this.detonate(L,pal,W*(0.15+0.7*rnd()),L.hz-L.skyH*(0.5+0.35*rnd()),st);
+  }
+  this.cool=0;
+ },
+ moveShells(L,pal,dt){
+  for(const s of sh){
+   if(!s.on)continue;
+   s.vy+=L.shellG*dt; s.x+=s.vx*dt; s.y+=s.vy*dt; s.debt+=dt*70;
+   while(s.debt>=1){s.debt--;this.trailSpark(L,s)}
+   if(s.vy>=-L.shellG*0.04){s.on=false;this.detonate(L,pal,s.x,s.y,0.3+0.15*F.level)}
+  }
+ },
+ trailSpark(L,s){
+  this.spawn(s.x+(rnd()-0.5)*DPR*2,s.y,(rnd()-0.5)*L.unit*0.03,s.vy*0.1+L.unit*0.02,0.25+0.3*rnd(),
+   {size:(0.8+0.6*rnd())*DPR,drag:3,grav:0.6,trail:0.02,col:'rgb(255,196,120)',tw:false});
+ },
+ // Ages and moves spark i; false if it's dead.
+ moveSpark(i,L,dt){
+  if(S.life[i]<=0)return false;
+  S.life[i]-=dt; if(S.life[i]<=0)return false;
+  const d=Math.exp(-S.drag[i]*dt); S.vx[i]*=d; S.vy[i]=S.vy[i]*d+L.sparkG*S.grav[i]*dt; S.x[i]+=S.vx[i]*dt; S.y[i]+=S.vy[i]*dt;
+  return true;
+ },
+ sparkAlpha(i,t){
+  const a=Math.min(1,t/0.35);
+  if(!S.tw[i]||t>=0.75)return a;
+  return rnd()<0.4+0.3*F.treble?a:a*0.12;
+ },
+ // Draws the sparks and fills rx with their reflections; returns how many there are.
+ drawSparks(L,dt){
+  const k=(H-L.hz)/L.hz*0.95, rip=L.unit*0.004; let nr=0;
+  for(let i=0;i<MAX;i++){
+   if(!this.moveSpark(i,L,dt))continue;
+   const t=S.life[i]/S.max[i], a=this.sparkAlpha(i,t);
+   if(a<0.02)continue;
+   const tx=S.x[i]-S.vx[i]*S.trail[i], ty=S.y[i]-S.vy[i]*S.trail[i];
+   g.globalAlpha=a; g.strokeStyle=S.col[i]; g.lineWidth=S.size[i]*(0.45+0.55*t); g.beginPath(); g.moveTo(tx,ty); g.lineTo(S.x[i],S.y[i]); g.stroke();
+   const ry=L.hz+(L.hz-S.y[i])*k;
+   if(S.y[i]<L.hz&&ry<H){rx[nr*4]=i;rx[nr*4+1]=tx+Math.sin(ry*0.09/DPR+this.time*2.2)*rip;rx[nr*4+2]=L.hz+(L.hz-ty)*k;rx[nr*4+3]=ry;nr++}
+  }
+  return nr;
+ },
+ drawShells(L){
+  const r=Math.max(1,L.unit/600*1.6)*1.3;
+  for(const s of sh){
+   if(!s.on)continue;
+   const gg=g.createRadialGradient(s.x,s.y,0,s.x,s.y,r*3); gg.addColorStop(0,'rgba(255,230,190,1)'); gg.addColorStop(0.35,'rgba(255,200,140,0.45)'); gg.addColorStop(1,'rgba(255,200,140,0)');
+   g.fillStyle=gg; g.beginPath(); g.arc(s.x,s.y,r*3,0,7); g.fill();
+  }
+ },
+ drawReflections(count){
+  for(let j=0;j<count;j++){
+   const i=rx[j*4], x=rx[j*4+1];
+   g.globalAlpha=0.27*Math.min(1,(S.life[i]/S.max[i])/0.35); g.strokeStyle=S.col[i]; g.lineWidth=S.size[i];
+   g.beginPath(); g.moveTo(x,rx[j*4+2]); g.lineTo(S.x[i]+(x-(S.x[i]-S.vx[i]*S.trail[i])),rx[j*4+3]); g.stroke();
+  }
+ },
+ drawFlashes(dt){
+  for(const f of fl){
+   if(f.t<=0)continue;
+   f.t-=dt*3.5; if(f.t<=0)continue;
+   glow(f.x,f.y,f.r*2.6,f.c,0.11*(f.t*f.s));
+   glow(f.x,f.y,f.r*(0.35+0.25*(1-f.t)),mix(f.c,WHITE,0.4),0.67*(f.t*f.t*f.s));
+  }
+ }};
+
+// ---------------------------------------------------------------- controls + loop
+const VIEWS=[fw,radial,bars];
+let view=0, pal=0, fade=0;
+const views=document.getElementById('views'), pals=document.getElementById('pals');
+views.innerHTML=VIEWS.map((v,i)=>`<button type="button" id="v-${v.name.toLowerCase()}" data-i="${i}">${v.name}</button>`).join('');
+pals.innerHTML=PALETTES.map((p,i)=>`<button type="button" id="p-${i}" data-i="${i}" title="${p.name}" aria-label="${p.name} colors" style="background:linear-gradient(90deg,${p.hex.join(',')})"></button>`).join('');
+function sync(){views.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',i===view));pals.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pal));if(reduced&&mode==='idle')draw(0)}
+function setView(i){view=(i+VIEWS.length)%VIEWS.length;fade=1;sync()}
+function setPal(i){pal=(i+PALETTES.length)%PALETTES.length;sync()}
+views.addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(+b.dataset.i)});
+pals.addEventListener('click',e=>{const b=e.target.closest('button');if(b)setPal(+b.dataset.i)});
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.ctrlKey||e.metaKey||e.altKey)return;
+ const r=stage.getBoundingClientRect(); if(r.bottom<0||r.top>innerHeight)return;
+ if(e.key==='ArrowRight'){setView(view+1);e.preventDefault()}else if(e.key==='ArrowLeft'){setView(view-1);e.preventDefault()}else if(e.key==='c'||e.key==='C')setPal(pal+1)});
+
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function draw(dt){
+ if(W<2||H<2) return;
+ if(dt===0){for(let i=0;i<150;i++){analyse(1/60);VIEWS[view].draw(PALETTES[pal],1/60)}fade=0;return} // a settled still frame (reduced motion)
+ analyse(dt);
+ VIEWS[view].draw(PALETTES[pal],dt);
+ if(fade>0){g.fillStyle=`rgba(0,0,0,${fade})`;g.fillRect(0,0,W,H);fade=Math.max(0,fade-dt*3)}
+}
+let last=performance.now(), visible=true;
+const io=new IntersectionObserver(es=>{visible=es[0].isIntersecting});io.observe(stage);
+function loop(t){
+ const dt=Math.min(0.05,(t-last)/1000); last=t;
+ if(visible&&W>1&&!(reduced&&mode==='idle')) draw(dt);
+ requestAnimationFrame(loop);
+}
+sync();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

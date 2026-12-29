@@ -51,10 +51,6 @@ public sealed class AudioCapture : IDisposable, IMMNotificationClient
     /// <summary>Empty while capturing normally; otherwise a short user-facing problem description.</summary>
     public string Status { get; private set; } = "Starting audio capture…";
 
-    public string DeviceName { get; private set; } = "";
-
-    public AudioSource Source => _source;
-
     public void Start()
     {
         try { _enumerator.RegisterEndpointNotificationCallback(this); }
@@ -80,7 +76,7 @@ public sealed class AudioCapture : IDisposable, IMMNotificationClient
     }
 
     /// <summary>The active recording devices, for the Settings picker.</summary>
-    public IReadOnlyList<AudioDeviceInfo> ListMicrophones()
+    public static IReadOnlyList<AudioDeviceInfo> ListMicrophones()
     {
         var result = new List<AudioDeviceInfo>();
         try
@@ -129,7 +125,6 @@ public sealed class AudioCapture : IDisposable, IMMNotificationClient
                 _capture = mic ? new WasapiCapture(_device) : new WasapiLoopbackCapture(_device);
                 _format = _capture.WaveFormat;
                 SampleRate = _format.SampleRate;
-                DeviceName = _device.FriendlyName;
                 _capture.DataAvailable += OnDataAvailable;
                 _capture.RecordingStopped += OnRecordingStopped;
                 _capture.StartRecording();
@@ -146,9 +141,8 @@ public sealed class AudioCapture : IDisposable, IMMNotificationClient
                 }
                 else
                 {
-                    Status = ex is COMException
-                        ? mic ? "No microphone found — retrying…" : "No audio output device found — retrying…"
-                        : $"Audio capture failed: {ex.Message}";
+                    string missing = mic ? "No microphone found — retrying…" : "No audio output device found — retrying…";
+                    Status = ex is COMException ? missing : $"Audio capture failed: {ex.Message}";
                     ScheduleRestart(2000);
                 }
             }
@@ -177,8 +171,8 @@ public sealed class AudioCapture : IDisposable, IMMNotificationClient
         {
             _capture.DataAvailable -= OnDataAvailable;
             _capture.RecordingStopped -= OnRecordingStopped;
-            try { _capture.StopRecording(); } catch { }
-            try { _capture.Dispose(); } catch { }
+            try { _capture.StopRecording(); } catch { /* the device may already be gone */ }
+            try { _capture.Dispose(); } catch { /* the device may already be gone */ }
             _capture = null;
         }
         _device?.Dispose();
@@ -267,7 +261,7 @@ public sealed class AudioCapture : IDisposable, IMMNotificationClient
     public void Dispose()
     {
         _disposed = true;
-        try { _enumerator.UnregisterEndpointNotificationCallback(this); } catch { }
+        try { _enumerator.UnregisterEndpointNotificationCallback(this); } catch { /* shutting down: nothing left to notify */ }
         lock (_captureLock) StopCaptureCore();
         _enumerator.Dispose();
     }

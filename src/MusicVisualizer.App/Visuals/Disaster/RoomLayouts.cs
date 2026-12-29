@@ -61,19 +61,19 @@ internal sealed partial class Room
         for (int i = 0; i < 6; i++)
         {
             float bh = 0.34f + 0.06f * ((i * 7) % 3);
-            books.Add(Box(PropKind.Book, bx, 1.85f, 0.11f, bh, 0.5f, spines[i], new SKColor(0xF0, 0xE0, 0xB8), RattleMode.Rock));
+            books.Add(Box(PropKind.Book, new(bx, 1.85f), new(0.11f, bh), 0.5f, spines[i], new SKColor(0xF0, 0xE0, 0xB8), RattleMode.Rock));
             bx += 0.135f;
         }
-        var vase = Box(PropKind.Vase, 6.95f, 1.85f, 0.26f, 0.38f, 0.8f, new SKColor(0x3E, 0x8A, 0x8C), new SKColor(0xF0, 0xE0, 0xB8), RattleMode.Rock);
-        var clockBox = Box(PropKind.Clock, 7.35f, 1.85f, 0.3f, 0.3f, 0.6f, new SKColor(0x8A, 0x5A, 0x36), warm, RattleMode.Creep);
+        var vase = Box(PropKind.Vase, new(6.95f, 1.85f), new(0.26f, 0.38f), 0.8f, new SKColor(0x3E, 0x8A, 0x8C), new SKColor(0xF0, 0xE0, 0xB8), RattleMode.Rock);
+        var clockBox = Box(PropKind.Clock, new(7.35f, 1.85f), new(0.3f, 0.3f), 0.6f, new SKColor(0x8A, 0x5A, 0x36), warm, RattleMode.Creep);
         clockBox.CreepDir = -1;
 
-        var frameA = Hang(PropKind.Frame, new Vector2(2.7f, 1.5f), 0.7f, 0.55f, 1.2f, new Vector2(2.7f, 1.0f), new SKColor(0xC8, 0x9A, 0x5A), new SKColor(0x6A, 0xA8, 0xD8));
-        var frameB = Hang(PropKind.Frame, new Vector2(4.0f, 1.08f), 0.58f, 0.46f, 1f, new Vector2(4.0f, 0.62f), new SKColor(0x5A, 0x3E, 0x2E), warm);
+        var frameA = Hang(PropKind.Frame, new Vector2(2.7f, 1.5f), new Vector2(0.7f, 0.55f), 1.2f, new Vector2(2.7f, 1.0f), new SKColor(0xC8, 0x9A, 0x5A), new SKColor(0x6A, 0xA8, 0xD8));
+        var frameB = Hang(PropKind.Frame, new Vector2(4.0f, 1.08f), new Vector2(0.58f, 0.46f), 1f, new Vector2(4.0f, 0.62f), new SKColor(0x5A, 0x3E, 0x2E), warm);
 
-        var lamp = Box(PropKind.FloorLamp, 2.5f, FloorY, 0.44f, 1.75f, 4f, new SKColor(0xF4, 0xDC, 0xA8), warm, RattleMode.None);
-        var plant = Box(PropKind.Plant, 1.15f, FloorY, 0.55f, 0.95f, 3f, new SKColor(0xC0, 0x6A, 0x44), warm, RattleMode.Rock);
-        var pendant = Hang(PropKind.Pendant, new Vector2(4.65f, 1.25f), 0.55f, 0.32f, 2f, new Vector2(4.65f, 0f), new SKColor(0xE8, 0xB0, 0x5A), warm);
+        var lamp = Box(PropKind.FloorLamp, new(2.5f, FloorY), new(0.44f, 1.75f), 4f, new SKColor(0xF4, 0xDC, 0xA8), warm, RattleMode.None);
+        var plant = Box(PropKind.Plant, new(1.15f, FloorY), new(0.55f, 0.95f), 3f, new SKColor(0xC0, 0x6A, 0x44), warm, RattleMode.Rock);
+        var pendant = Hang(PropKind.Pendant, new Vector2(4.65f, 1.25f), new Vector2(0.55f, 0.32f), 2f, new Vector2(4.65f, 0f), new SKColor(0xE8, 0xB0, 0x5A), warm);
 
         Light(lamp, new Vector2(0, -0.6f), new SKColor(0xFF, 0xD8, 0x90), 0.9f, LightKind.Bass);
         Light(pendant, new Vector2(0, 0.2f), new SKColor(0xFF, 0xE2, 0xA0), 0.8f, LightKind.Steady);
@@ -111,26 +111,26 @@ internal sealed partial class Room
         });
         Surface(5.15f, 7.95f, 2.95f);
 
-        var monitor = Box(PropKind.Monitor, 7.1f, 2.95f, 0.95f, 0.7f, 3f, new SKColor(0x1C, 0x1C, 0x22), _palette.Sample(0.5f), RattleMode.None);
+        var monitor = Box(PropKind.Monitor, new(7.1f, 2.95f), new(0.95f, 0.7f), 3f, new SKColor(0x1C, 0x1C, 0x22), _palette.Sample(0.5f), RattleMode.None);
         var cans = new[]
         {
-            Box(PropKind.Can, 5.45f, 2.95f, 0.09f, 0.17f, 0.3f, _palette.Sample(0f), new SKColor(0x10, 0x10, 0x10), RattleMode.Hop),
-            Box(PropKind.Can, 5.62f, 2.95f, 0.09f, 0.17f, 0.3f, _palette.Sample(1f), new SKColor(0x10, 0x10, 0x10), RattleMode.Hop),
+            Box(PropKind.Can, new(5.45f, 2.95f), new(0.09f, 0.17f), 0.3f, _palette.Sample(0f), new SKColor(0x10, 0x10, 0x10), RattleMode.Hop),
+            Box(PropKind.Can, new(5.62f, 2.95f), new(0.09f, 0.17f), 0.3f, _palette.Sample(1f), new SKColor(0x10, 0x10, 0x10), RattleMode.Hop),
         };
-        var phones = Box(PropKind.Headphones, 5.95f, 2.95f, 0.32f, 0.24f, 0.5f, new SKColor(0x26, 0x26, 0x30), _palette.Sample(0.3f), RattleMode.Creep);
+        var phones = Box(PropKind.Headphones, new(5.95f, 2.95f), new(0.32f, 0.24f), 0.5f, new SKColor(0x26, 0x26, 0x30), _palette.Sample(0.3f), RattleMode.Creep);
         phones.CreepDir = -1;
 
         var shelf = Shelf(0.4f, 2.3f, 2.4f, new SKColor(0x3A, 0x30, 0x52), snapRight: true);
-        var trophy = Box(PropKind.Trophy, 0.75f, 2.4f, 0.24f, 0.4f, 0.8f, new SKColor(0xE8, 0xC0, 0x48), new SKColor(0xFF, 0xF0, 0xA0), RattleMode.Rock);
+        var trophy = Box(PropKind.Trophy, new(0.75f, 2.4f), new(0.24f, 0.4f), 0.8f, new SKColor(0xE8, 0xC0, 0x48), new SKColor(0xFF, 0xF0, 0xA0), RattleMode.Rock);
         var shelfStuff = new List<Prop> { trophy };
-        shelfStuff.Add(Box(PropKind.Can, 1.15f, 2.4f, 0.09f, 0.17f, 0.3f, _palette.Sample(0.6f), new SKColor(0x10, 0x10, 0x10)));
-        shelfStuff.Add(Box(PropKind.Block, 1.5f, 2.4f, 0.22f, 0.22f, 0.4f, _palette.Sample(0.2f), _palette.Sample(0.8f), RattleMode.Rock));
+        shelfStuff.Add(Box(PropKind.Can, new(1.15f, 2.4f), new(0.09f, 0.17f), 0.3f, _palette.Sample(0.6f), new SKColor(0x10, 0x10, 0x10)));
+        shelfStuff.Add(Box(PropKind.Block, new(1.5f, 2.4f), new(0.22f, 0.22f), 0.4f, _palette.Sample(0.2f), _palette.Sample(0.8f), RattleMode.Rock));
         shelfStuff[^1].Label = "XP";
-        shelfStuff.Add(Box(PropKind.Book, 1.85f, 2.4f, 0.1f, 0.32f, 0.4f, new SKColor(0x4A, 0x3A, 0x8A), _palette.Sample(0.5f), RattleMode.Rock));
-        shelfStuff.Add(Box(PropKind.Book, 1.98f, 2.4f, 0.1f, 0.36f, 0.4f, new SKColor(0x2A, 0x6A, 0x8A), _palette.Sample(0.5f), RattleMode.Rock));
+        shelfStuff.Add(Box(PropKind.Book, new(1.85f, 2.4f), new(0.1f, 0.32f), 0.4f, new SKColor(0x4A, 0x3A, 0x8A), _palette.Sample(0.5f), RattleMode.Rock));
+        shelfStuff.Add(Box(PropKind.Book, new(1.98f, 2.4f), new(0.1f, 0.36f), 0.4f, new SKColor(0x2A, 0x6A, 0x8A), _palette.Sample(0.5f), RattleMode.Rock));
 
-        var poster = Hang(PropKind.Frame, new Vector2(4.0f, 1.12f), 0.62f, 0.48f, 1f, new Vector2(4.0f, 0.62f), new SKColor(0x18, 0x18, 0x22), _palette.Sample(0.7f));
-        var ring = Hang(PropKind.Pendant, new Vector2(3.25f, 1.2f), 0.6f, 0.3f, 2f, new Vector2(3.25f, 0.1f), new SKColor(0x2A, 0x2A, 0x36), _palette.Sample(0.4f));
+        var poster = Hang(PropKind.Frame, new Vector2(4.0f, 1.12f), new Vector2(0.62f, 0.48f), 1f, new Vector2(4.0f, 0.62f), new SKColor(0x18, 0x18, 0x22), _palette.Sample(0.7f));
+        var ring = Hang(PropKind.Pendant, new Vector2(3.25f, 1.2f), new Vector2(0.6f, 0.3f), 2f, new Vector2(3.25f, 0.1f), new SKColor(0x2A, 0x2A, 0x36), _palette.Sample(0.4f));
 
         Light(monitor, new Vector2(0, -0.1f), _palette.Sample(0.5f), 0.9f, LightKind.Bass);
         Light(ring, new Vector2(0, 0.2f), _palette.Sample(0.2f), 0.8f, LightKind.Bass);
@@ -166,15 +166,15 @@ internal sealed partial class Room
         var shelf = Shelf(5.2f, 7.2f, 1.9f, new SKColor(0x5A, 0x36, 0x1E), snapRight: false);
         var items = new List<Prop>
         {
-            Box(PropKind.Mug, 5.45f, 1.9f, 0.2f, 0.18f, 0.4f, new SKColor(0xC8, 0x3A, 0x2E), new SKColor(0xF0, 0xE6, 0xD0), RattleMode.Hop),
-            Box(PropKind.Jar, 5.85f, 1.9f, 0.18f, 0.28f, 0.5f, new SKColor(0xD8, 0x9A, 0x3A), new SKColor(0x6A, 0x4A, 0x2E), RattleMode.Rock),
-            Box(PropKind.Lantern, 6.3f, 1.9f, 0.26f, 0.42f, 1f, new SKColor(0x2E, 0x2A, 0x26), new SKColor(0xFF, 0xC8, 0x6A), RattleMode.Rock),
-            Box(PropKind.Book, 6.75f, 1.9f, 0.11f, 0.36f, 0.5f, new SKColor(0x3E, 0x5A, 0x3A), new SKColor(0xE8, 0xD8, 0xA8), RattleMode.Rock),
-            Box(PropKind.Book, 6.88f, 1.9f, 0.11f, 0.4f, 0.5f, new SKColor(0x8A, 0x2E, 0x2A), new SKColor(0xE8, 0xD8, 0xA8), RattleMode.Rock),
+            Box(PropKind.Mug, new(5.45f, 1.9f), new(0.2f, 0.18f), 0.4f, new SKColor(0xC8, 0x3A, 0x2E), new SKColor(0xF0, 0xE6, 0xD0), RattleMode.Hop),
+            Box(PropKind.Jar, new(5.85f, 1.9f), new(0.18f, 0.28f), 0.5f, new SKColor(0xD8, 0x9A, 0x3A), new SKColor(0x6A, 0x4A, 0x2E), RattleMode.Rock),
+            Box(PropKind.Lantern, new(6.3f, 1.9f), new(0.26f, 0.42f), 1f, new SKColor(0x2E, 0x2A, 0x26), new SKColor(0xFF, 0xC8, 0x6A), RattleMode.Rock),
+            Box(PropKind.Book, new(6.75f, 1.9f), new(0.11f, 0.36f), 0.5f, new SKColor(0x3E, 0x5A, 0x3A), new SKColor(0xE8, 0xD8, 0xA8), RattleMode.Rock),
+            Box(PropKind.Book, new(6.88f, 1.9f), new(0.11f, 0.4f), 0.5f, new SKColor(0x8A, 0x2E, 0x2A), new SKColor(0xE8, 0xD8, 0xA8), RattleMode.Rock),
         };
-        var frame = Hang(PropKind.Frame, new Vector2(2.95f, 1.35f), 0.4f, 0.52f, 1f, new Vector2(2.95f, 0.9f), new SKColor(0x5A, 0x3A, 0x22), new SKColor(0x6A, 0x9A, 0xC8));
-        var skis = Hang(PropKind.Skis, new Vector2(7.55f, 2.25f), 0.26f, 1.7f, 2f, new Vector2(7.55f, 1.25f), new SKColor(0xC8, 0x2E, 0x2E), new SKColor(0x2E, 0x6A, 0xC8));
-        var chandelier = Hang(PropKind.Antlers, new Vector2(4.1f, 1.15f), 1.15f, 0.5f, 3f, new Vector2(4.1f, 0.22f), new SKColor(0xE8, 0xDC, 0xC0), new SKColor(0xFF, 0xC8, 0x6A));
+        var frame = Hang(PropKind.Frame, new Vector2(2.95f, 1.35f), new Vector2(0.4f, 0.52f), 1f, new Vector2(2.95f, 0.9f), new SKColor(0x5A, 0x3A, 0x22), new SKColor(0x6A, 0x9A, 0xC8));
+        var skis = Hang(PropKind.Skis, new Vector2(7.55f, 2.25f), new Vector2(0.26f, 1.7f), 2f, new Vector2(7.55f, 1.25f), new SKColor(0xC8, 0x2E, 0x2E), new SKColor(0x2E, 0x6A, 0xC8));
+        var chandelier = Hang(PropKind.Antlers, new Vector2(4.1f, 1.15f), new Vector2(1.15f, 0.5f), 3f, new Vector2(4.1f, 0.22f), new SKColor(0xE8, 0xDC, 0xC0), new SKColor(0xFF, 0xC8, 0x6A));
 
         Light(items[2], new Vector2(0, 0), new SKColor(0xFF, 0xC0, 0x60), 0.6f, LightKind.Bass);
         foreach (float ox in new[] { -0.45f, 0f, 0.45f })
@@ -218,28 +218,28 @@ internal sealed partial class Room
         Surface(-0.2f, 2.7f, 3.15f);
         Surface(4.95f, 8.2f, 3.15f);
 
-        var flour = Box(PropKind.FlourBag, 2.0f, 3.15f, 0.36f, 0.48f, 1.5f, new SKColor(0xEE, 0xE4, 0xCC), _palette.Sample(0.4f), RattleMode.Rock);
-        var jar = Box(PropKind.Jar, 2.45f, 3.15f, 0.16f, 0.26f, 0.5f, new SKColor(0xC8, 0x6A, 0x2A), new SKColor(0x8A, 0x3A, 0x22), RattleMode.Rock);
-        var bowl = Box(PropKind.Bowl, 5.7f, 3.15f, 0.5f, 0.16f, 1f, new SKColor(0x4A, 0x8A, 0xB8), new SKColor(0x3A, 0x6A, 0x8A), RattleMode.None);
+        var flour = Box(PropKind.FlourBag, new(2.0f, 3.15f), new(0.36f, 0.48f), 1.5f, new SKColor(0xEE, 0xE4, 0xCC), _palette.Sample(0.4f), RattleMode.Rock);
+        var jar = Box(PropKind.Jar, new(2.45f, 3.15f), new(0.16f, 0.26f), 0.5f, new SKColor(0xC8, 0x6A, 0x2A), new SKColor(0x8A, 0x3A, 0x22), RattleMode.Rock);
+        var bowl = Box(PropKind.Bowl, new(5.7f, 3.15f), new(0.5f, 0.16f), 1f, new SKColor(0x4A, 0x8A, 0xB8), new SKColor(0x3A, 0x6A, 0x8A), RattleMode.None);
         var fruit = new[]
         {
-            Ball(PropKind.Fruit, 5.55f, 3.0f, 0.075f, 0.2f, new SKColor(0xF0, 0x8A, 0x1E), new SKColor(0x4A, 0x6A, 0x22)),
-            Ball(PropKind.Fruit, 5.72f, 3.0f, 0.075f, 0.2f, new SKColor(0xD8, 0x24, 0x2A), new SKColor(0x4A, 0x6A, 0x22)),
-            Ball(PropKind.Fruit, 5.89f, 3.0f, 0.07f, 0.2f, new SKColor(0xE8, 0xD0, 0x30), new SKColor(0x4A, 0x6A, 0x22)),
+            Ball(PropKind.Fruit, new(5.55f, 3.0f), 0.075f, 0.2f, new SKColor(0xF0, 0x8A, 0x1E), new SKColor(0x4A, 0x6A, 0x22)),
+            Ball(PropKind.Fruit, new(5.72f, 3.0f), 0.075f, 0.2f, new SKColor(0xD8, 0x24, 0x2A), new SKColor(0x4A, 0x6A, 0x22)),
+            Ball(PropKind.Fruit, new(5.89f, 3.0f), 0.07f, 0.2f, new SKColor(0xE8, 0xD0, 0x30), new SKColor(0x4A, 0x6A, 0x22)),
         };
-        var plates = Box(PropKind.Plates, 7.3f, 3.15f, 0.42f, 0.3f, 2f, new SKColor(0xF4, 0xF2, 0xEC), _palette.Sample(0.6f), RattleMode.Rock);
+        var plates = Box(PropKind.Plates, new(7.3f, 3.15f), new(0.42f, 0.3f), 2f, new SKColor(0xF4, 0xF2, 0xEC), _palette.Sample(0.6f), RattleMode.Rock);
 
         var shelf = Shelf(5.15f, 6.45f, 1.65f, PropArt.Shade(wood, 0.8f), snapRight: false);
         var jars = new List<Prop>();
         SKColor[] spice = [new(0xC8, 0x3A, 0x22), new(0xD8, 0xA0, 0x2A), new(0x6A, 0x8A, 0x2E), new(0x8A, 0x4A, 0x22)];
         for (int i = 0; i < 4; i++)
-            jars.Add(Box(PropKind.Jar, 5.35f + i * 0.28f, 1.65f, 0.14f, 0.22f, 0.3f, spice[i], new SKColor(0x2E, 0x2A, 0x28), RattleMode.Rock));
+            jars.Add(Box(PropKind.Jar, new(5.35f + i * 0.28f, 1.65f), new(0.14f, 0.22f), 0.3f, spice[i], new SKColor(0x2E, 0x2A, 0x28), RattleMode.Rock));
 
         var pans = new[]
         {
-            Hang(PropKind.Pan, new Vector2(3.55f, 1.32f), 0.36f, 0.34f, 1.5f, new Vector2(3.55f, 1.1f), new SKColor(0x9A, 0x9C, 0xA4), wood),
-            Hang(PropKind.Pan, new Vector2(4.05f, 1.35f), 0.42f, 0.36f, 1.8f, new Vector2(4.05f, 1.1f), new SKColor(0xC8, 0x6A, 0x3A), wood),
-            Hang(PropKind.Pan, new Vector2(4.55f, 1.32f), 0.36f, 0.34f, 1.5f, new Vector2(4.55f, 1.1f), new SKColor(0x9A, 0x9C, 0xA4), wood),
+            Hang(PropKind.Pan, new Vector2(3.55f, 1.32f), new Vector2(0.36f, 0.34f), 1.5f, new Vector2(3.55f, 1.1f), new SKColor(0x9A, 0x9C, 0xA4), wood),
+            Hang(PropKind.Pan, new Vector2(4.05f, 1.35f), new Vector2(0.42f, 0.36f), 1.8f, new Vector2(4.05f, 1.1f), new SKColor(0xC8, 0x6A, 0x3A), wood),
+            Hang(PropKind.Pan, new Vector2(4.55f, 1.32f), new Vector2(0.36f, 0.34f), 1.5f, new Vector2(4.55f, 1.1f), new SKColor(0x9A, 0x9C, 0xA4), wood),
         };
         _lights.Add(new RoomLight { Pos = new Vector2(1.0f, 3.0f), Color = new SKColor(0xFF, 0x7A, 0x2A), Kind = LightKind.Bass, GlowRadius = 0.5f, GlowAlpha = 120 });
 
@@ -276,19 +276,19 @@ internal sealed partial class Room
         Surface(0.25f, 2.75f, 2.95f);
         Surface(6.0f, 6.85f, 2.7f);
 
-        var monitor = Box(PropKind.Monitor, 1.25f, 2.95f, 0.85f, 0.62f, 3f, new SKColor(0x1C, 0x1C, 0x22), _palette.Sample(0.5f), RattleMode.None);
-        var mug = Box(PropKind.Mug, 2.1f, 2.95f, 0.17f, 0.17f, 0.3f, _palette.Sample(0.8f), new SKColor(0xF4, 0xF4, 0xF4), RattleMode.Creep);
+        var monitor = Box(PropKind.Monitor, new(1.25f, 2.95f), new(0.85f, 0.62f), 3f, new SKColor(0x1C, 0x1C, 0x22), _palette.Sample(0.5f), RattleMode.None);
+        var mug = Box(PropKind.Mug, new(2.1f, 2.95f), new(0.17f, 0.17f), 0.3f, _palette.Sample(0.8f), new SKColor(0xF4, 0xF4, 0xF4), RattleMode.Creep);
         mug.CreepDir = 1;
-        var paper = Box(PropKind.Binder, 2.45f, 2.95f, 0.12f, 0.34f, 0.4f, new SKColor(0x3A, 0x6A, 0xC8), new SKColor(0xF4, 0xF4, 0xF4), RattleMode.Rock);
-        var plant = Box(PropKind.Plant, 6.42f, 2.7f, 0.42f, 0.72f, 1.5f, new SKColor(0xE8, 0xE8, 0xEC), _palette.Sample(0.5f), RattleMode.Rock);
+        var paper = Box(PropKind.Binder, new(2.45f, 2.95f), new(0.12f, 0.34f), 0.4f, new SKColor(0x3A, 0x6A, 0xC8), new SKColor(0xF4, 0xF4, 0xF4), RattleMode.Rock);
+        var plant = Box(PropKind.Plant, new(6.42f, 2.7f), new(0.42f, 0.72f), 1.5f, new SKColor(0xE8, 0xE8, 0xEC), _palette.Sample(0.5f), RattleMode.Rock);
 
         var shelf = Shelf(0.35f, 2.45f, 1.75f, new SKColor(0x9A, 0xA4, 0xB4), snapRight: true);
         var binders = new List<Prop>();
         SKColor[] bc = [new(0x3A, 0x6A, 0xC8), new(0xC8, 0x3A, 0x3A), new(0x3A, 0x9A, 0x5A), new(0xE8, 0xA8, 0x2E), new(0x6A, 0x4A, 0xA8)];
         for (int i = 0; i < 5; i++)
-            binders.Add(Box(PropKind.Binder, 0.7f + i * 0.17f, 1.75f, 0.13f, 0.4f, 0.6f, bc[i], new SKColor(0xF4, 0xF4, 0xF4), RattleMode.Rock));
-        var clock = Hang(PropKind.Clock, new Vector2(4.0f, 0.95f), 0.5f, 0.5f, 1f, new Vector2(4.0f, 0.6f), new SKColor(0x3A, 0x3E, 0x48), new SKColor(0xD8, 0x2A, 0x2A));
-        var tube = Hang(PropKind.Pendant, new Vector2(4.25f, 1.55f), 0.7f, 0.26f, 2.5f, new Vector2(4.25f, 0f), new SKColor(0xC8, 0xD0, 0xDC), _palette.Sample(0.3f));
+            binders.Add(Box(PropKind.Binder, new(0.7f + i * 0.17f, 1.75f), new(0.13f, 0.4f), 0.6f, bc[i], new SKColor(0xF4, 0xF4, 0xF4), RattleMode.Rock));
+        var clock = Hang(PropKind.Clock, new Vector2(4.0f, 0.95f), new Vector2(0.5f, 0.5f), 1f, new Vector2(4.0f, 0.6f), new SKColor(0x3A, 0x3E, 0x48), new SKColor(0xD8, 0x2A, 0x2A));
+        var tube = Hang(PropKind.Pendant, new Vector2(4.25f, 1.55f), new Vector2(0.7f, 0.26f), 2.5f, new Vector2(4.25f, 0f), new SKColor(0xC8, 0xD0, 0xDC), _palette.Sample(0.3f));
 
         Light(tube, new Vector2(0, 0.15f), new SKColor(0xE8, 0xF4, 0xFF), 0.9f, LightKind.Steady);
         Light(monitor, new Vector2(0, -0.1f), _palette.Sample(0.5f), 0.7f, LightKind.Bass);
@@ -313,70 +313,37 @@ internal sealed partial class Room
         Rug(2.6f, 5.6f, new SKColor(0x2E, 0x6A, 0x3E), new SKColor(0xE8, 0xD8, 0xB0));
         Window(new SKRect(0.35f, 0.85f, 1.7f, 2.45f), Outside.SnowNight);
 
-        // fireplace with a mantel; its fire glows with the bass
-        Furniture(new SKRect(1.85f, 2.4f, 3.1f, FloorY), c =>
-        {
-            RoundRect(c, new SKColor(0x9A, 0x4A, 0x3A), 1.9f, 2.55f, 3.05f, FloorY, 0.02f);
-            for (int row = 0; row < 8; row++)
-                for (int col = 0; col < 5; col++)
-                {
-                    float x = 1.92f + col * 0.23f + (row % 2) * 0.11f, y = 2.58f + row * 0.2f;
-                    if (x > 3.02f) continue;
-                    RoundRect(c, new SKColor(0xB0, 0x5A, 0x44), x, y, MathF.Min(x + 0.21f, 3.03f), y + 0.18f, 0.01f);
-                }
-            RoundRect(c, new SKColor(0x1E, 0x12, 0x10), 2.12f, 3.2f, 2.83f, FloorY, 0.18f);  // firebox
-            Rect(c, new SKColor(0x5A, 0x38, 0x22), 1.8f, 2.45f, 3.15f, 2.57f);                 // mantel
-        });
-        Surface(1.8f, 3.15f, 2.45f);
-        _animatedBack.Add((c, glow, time, f) =>
-        {
-            // little fire in the firebox
-            float k = 0.6f + 0.4f * MathF.Min(1f, f.Bass * 1.4f + f.Pulse * 0.5f);
-            for (int i = 0; i < 3; i++)
-            {
-                float x = 2.3f + i * 0.17f, hgt = (0.22f + 0.08f * MathF.Sin(time * 9 + i * 2)) * k;
-                _fill.Color = new SKColor(0xFF, 0x8A, 0x2A);
-                c.DrawOval(x, FloorY - 0.06f - hgt / 2, 0.08f, hgt / 2, _fill);
-                _fill.Color = new SKColor(0xFF, 0xE0, 0x80);
-                c.DrawOval(x, FloorY - 0.05f - hgt / 4, 0.04f, hgt / 4, _fill);
-            }
-            if (glow != null)
-            {
-                _fill.Color = new SKColor(0xFF, 0x90, 0x40, (byte)(120 * k));
-                glow.DrawCircle(2.47f, FloorY - 0.3f, 0.7f, _fill);
-            }
-        });
-
+        ChristmasFireplace();
         var red = candy ? new SKColor(0xE8, 0x2A, 0x44) : new SKColor(0xC8, 0x1E, 0x2A);
         var green = new SKColor(0x2E, 0x8A, 0x4A);
         var stockings = new[]
         {
-            Hang(PropKind.Stocking, new Vector2(2.2f, 2.86f), 0.3f, 0.48f, 0.5f, new Vector2(2.2f, 2.58f), red, green),
-            Hang(PropKind.Stocking, new Vector2(2.8f, 2.86f), 0.3f, 0.48f, 0.5f, new Vector2(2.8f, 2.58f), green, red),
+            Hang(PropKind.Stocking, new Vector2(2.2f, 2.86f), new Vector2(0.3f, 0.48f), 0.5f, new Vector2(2.2f, 2.58f), red, green),
+            Hang(PropKind.Stocking, new Vector2(2.8f, 2.86f), new Vector2(0.3f, 0.48f), 0.5f, new Vector2(2.8f, 2.58f), green, red),
         };
         var candles = new[]
         {
-            Box(PropKind.Candle, 2.0f, 2.45f, 0.08f, 0.3f, 0.3f, new SKColor(0xF4, 0xEC, 0xD8), red, RattleMode.Rock),
-            Box(PropKind.Candle, 2.95f, 2.45f, 0.08f, 0.24f, 0.3f, new SKColor(0xF4, 0xEC, 0xD8), red, RattleMode.Rock),
+            Box(PropKind.Candle, new(2.0f, 2.45f), new(0.08f, 0.3f), 0.3f, new SKColor(0xF4, 0xEC, 0xD8), red, RattleMode.Rock),
+            Box(PropKind.Candle, new(2.95f, 2.45f), new(0.08f, 0.24f), 0.3f, new SKColor(0xF4, 0xEC, 0xD8), red, RattleMode.Rock),
         };
-        var mantelOrn = Ball(PropKind.Ornament, 2.5f, 2.45f, 0.08f, 0.2f, _palette.Sample(0.3f), new SKColor(0xF4, 0xE0, 0x90), RattleMode.Hop);
+        var mantelOrn = Ball(PropKind.Ornament, new(2.5f, 2.45f), 0.08f, 0.2f, _palette.Sample(0.3f), new SKColor(0xF4, 0xE0, 0x90), RattleMode.Hop);
 
         var shelf = Shelf(1.95f, 3.05f, 1.55f, new SKColor(0x5A, 0x38, 0x22), snapRight: true);
         var shelfOrns = new List<Prop>
         {
-            Ball(PropKind.Ornament, 2.2f, 1.55f, 0.09f, 0.2f, _palette.Sample(0f), new SKColor(0xF4, 0xE0, 0x90), RattleMode.Hop),
-            Box(PropKind.Present, 2.55f, 1.55f, 0.26f, 0.22f, 0.4f, green, new SKColor(0xE8, 0xC8, 0x50), RattleMode.Rock),
-            Ball(PropKind.Ornament, 2.85f, 1.55f, 0.08f, 0.2f, _palette.Sample(0.7f), new SKColor(0xF4, 0xE0, 0x90), RattleMode.Hop),
+            Ball(PropKind.Ornament, new(2.2f, 1.55f), 0.09f, 0.2f, _palette.Sample(0f), new SKColor(0xF4, 0xE0, 0x90), RattleMode.Hop),
+            Box(PropKind.Present, new(2.55f, 1.55f), new(0.26f, 0.22f), 0.4f, green, new SKColor(0xE8, 0xC8, 0x50), RattleMode.Rock),
+            Ball(PropKind.Ornament, new(2.85f, 1.55f), 0.08f, 0.2f, _palette.Sample(0.7f), new SKColor(0xF4, 0xE0, 0x90), RattleMode.Hop),
         };
 
-        var tree = Box(PropKind.Tree, 6.75f, FloorY, 1.45f, 2.7f, 8f, green, red, RattleMode.None);
+        var tree = Box(PropKind.Tree, new(6.75f, FloorY), new(1.45f, 2.7f), 8f, green, red, RattleMode.None);
         var presents = new[]
         {
-            Box(PropKind.Present, 5.3f, FloorY, 0.44f, 0.36f, 1f, red, new SKColor(0xE8, 0xC8, 0x50), RattleMode.Rock),
-            Box(PropKind.Present, 5.72f, FloorY, 0.34f, 0.28f, 0.8f, _palette.Sample(0.5f), new SKColor(0xF4, 0xF4, 0xF4), RattleMode.Rock),
-            Box(PropKind.Present, 7.75f, FloorY, 0.36f, 0.42f, 1f, new SKColor(0x3A, 0x5A, 0xA8), new SKColor(0xE8, 0xC8, 0x50), RattleMode.Rock),
+            Box(PropKind.Present, new(5.3f, FloorY), new(0.44f, 0.36f), 1f, red, new SKColor(0xE8, 0xC8, 0x50), RattleMode.Rock),
+            Box(PropKind.Present, new(5.72f, FloorY), new(0.34f, 0.28f), 0.8f, _palette.Sample(0.5f), new SKColor(0xF4, 0xF4, 0xF4), RattleMode.Rock),
+            Box(PropKind.Present, new(7.75f, FloorY), new(0.36f, 0.42f), 1f, new SKColor(0x3A, 0x5A, 0xA8), new SKColor(0xE8, 0xC8, 0x50), RattleMode.Rock),
         };
-        var wreath = Hang(PropKind.Wreath, new Vector2(4.0f, 1.08f), 0.62f, 0.62f, 1.2f, new Vector2(4.0f, 0.66f), green, red);
+        var wreath = Hang(PropKind.Wreath, new Vector2(4.0f, 1.08f), new Vector2(0.62f, 0.62f), 1.2f, new Vector2(4.0f, 0.66f), green, red);
 
         StringLights(0.0f, 8.0f, 0.18f, 0.42f, 22);
         foreach (var cdl in candles) Light(cdl, new Vector2(0, -0.17f), new SKColor(0xFF, 0xC0, 0x60), 0.35f, LightKind.Steady);
@@ -388,6 +355,50 @@ internal sealed partial class Room
         Disaster(3, () => Snap(shelf, shelfOrns));
         Disaster(3, () => Drop(stockings[1], 0.4f));
         Disaster(4, () => Topple(tree, -1, 4.6f));
+    }
+
+    /// <summary>A brick fireplace with a mantel; its fire glows with the bass.</summary>
+    private void ChristmasFireplace()
+    {
+        Furniture(new SKRect(1.85f, 2.4f, 3.1f, FloorY), c =>
+        {
+            RoundRect(c, new SKColor(0x9A, 0x4A, 0x3A), 1.9f, 2.55f, 3.05f, FloorY, 0.02f);
+            Bricks(c);
+            RoundRect(c, new SKColor(0x1E, 0x12, 0x10), 2.12f, 3.2f, 2.83f, FloorY, 0.18f);  // firebox
+            Rect(c, new SKColor(0x5A, 0x38, 0x22), 1.8f, 2.45f, 3.15f, 2.57f);                 // mantel
+        });
+        Surface(1.8f, 3.15f, 2.45f);
+        _animatedBack.Add(MantelFire);
+    }
+
+    private void Bricks(SKCanvas c)
+    {
+        for (int row = 0; row < 8; row++)
+            for (int col = 0; col < 5; col++)
+            {
+                float x = 1.92f + col * 0.23f + (row % 2) * 0.11f, y = 2.58f + row * 0.2f;
+                if (x > 3.02f) continue;
+                RoundRect(c, new SKColor(0xB0, 0x5A, 0x44), x, y, MathF.Min(x + 0.21f, 3.03f), y + 0.18f, 0.01f);
+            }
+    }
+
+    private void MantelFire(SKCanvas c, SKCanvas? glow, float time, AudioFrame f)
+    {
+        // little fire in the firebox
+        float k = 0.6f + 0.4f * MathF.Min(1f, f.Bass * 1.4f + f.Pulse * 0.5f);
+        for (int i = 0; i < 3; i++)
+        {
+            float x = 2.3f + i * 0.17f, hgt = (0.22f + 0.08f * MathF.Sin(time * 9 + i * 2)) * k;
+            _fill.Color = new SKColor(0xFF, 0x8A, 0x2A);
+            c.DrawOval(x, FloorY - 0.06f - hgt / 2, 0.08f, hgt / 2, _fill);
+            _fill.Color = new SKColor(0xFF, 0xE0, 0x80);
+            c.DrawOval(x, FloorY - 0.05f - hgt / 4, 0.04f, hgt / 4, _fill);
+        }
+        if (glow != null)
+        {
+            _fill.Color = new SKColor(0xFF, 0x90, 0x40, (byte)(120 * k));
+            glow.DrawCircle(2.47f, FloorY - 0.3f, 0.7f, _fill);
+        }
     }
 
     private void Playroom()
@@ -407,13 +418,13 @@ internal sealed partial class Room
         Surface(6.5f, 8.0f, 3.52f);
 
         var shelf = Shelf(0.4f, 2.3f, 2.35f, new SKColor(0xF4, 0xF0, 0xE8), snapRight: true);
-        var bear = Box(PropKind.Bear, 0.8f, 2.35f, 0.42f, 0.52f, 1f, new SKColor(0xB8, 0x7A, 0x4A), _palette.Sample(0f), RattleMode.Rock);
-        var car = Box(PropKind.Toy, 1.4f, 2.35f, 0.42f, 0.22f, 0.6f, _palette.Sample(0.75f), new SKColor(0x22, 0x22, 0x28), RattleMode.Creep);
+        var bear = Box(PropKind.Bear, new(0.8f, 2.35f), new(0.42f, 0.52f), 1f, new SKColor(0xB8, 0x7A, 0x4A), _palette.Sample(0f), RattleMode.Rock);
+        var car = Box(PropKind.Toy, new(1.4f, 2.35f), new(0.42f, 0.22f), 0.6f, _palette.Sample(0.75f), new SKColor(0x22, 0x22, 0x28), RattleMode.Creep);
         car.CreepDir = 1;
         var smallBlocks = new[]
         {
-            Box(PropKind.Block, 1.85f, 2.35f, 0.2f, 0.2f, 0.3f, _palette.Sample(0.3f), _palette.Sample(0.3f), RattleMode.Rock),
-            Box(PropKind.Block, 2.1f, 2.35f, 0.2f, 0.2f, 0.3f, _palette.Sample(0.55f), _palette.Sample(0.55f), RattleMode.Rock),
+            Box(PropKind.Block, new(1.85f, 2.35f), new(0.2f, 0.2f), 0.3f, _palette.Sample(0.3f), _palette.Sample(0.3f), RattleMode.Rock),
+            Box(PropKind.Block, new(2.1f, 2.35f), new(0.2f, 0.2f), 0.3f, _palette.Sample(0.55f), _palette.Sample(0.55f), RattleMode.Rock),
         };
         smallBlocks[0].Label = "1";
         smallBlocks[1].Label = "2";
@@ -423,16 +434,16 @@ internal sealed partial class Room
         string letters = "ABCDE";
         for (int i = 0; i < 5; i++)
         {
-            var blk = Box(PropKind.Block, 5.65f + (i % 2) * 0.02f, FloorY - i * 0.31f, 0.3f, 0.3f, 0.6f, _palette.Sample(i / 4f), _palette.Sample(i / 4f), RattleMode.None);
+            var blk = Box(PropKind.Block, new(5.65f + (i % 2) * 0.02f, FloorY - i * 0.31f), new(0.3f, 0.3f), 0.6f, _palette.Sample(i / 4f), _palette.Sample(i / 4f), RattleMode.None);
             blk.Label = letters[i].ToString();
             tower.Add(blk);
         }
         var balls = new[]
         {
-            Ball(PropKind.Ball, 6.95f, 3.52f, 0.17f, 0.4f, new SKColor(0xE8, 0x3A, 0x3A), new SKColor(0xF4, 0xF4, 0xF4), RattleMode.None),
-            Ball(PropKind.Ball, 7.55f, 3.52f, 0.13f, 0.3f, new SKColor(0x3A, 0x8A, 0xE8), new SKColor(0xFF, 0xD8, 0x4A), RattleMode.None),
+            Ball(PropKind.Ball, new(6.95f, 3.52f), 0.17f, 0.4f, new SKColor(0xE8, 0x3A, 0x3A), new SKColor(0xF4, 0xF4, 0xF4), RattleMode.None),
+            Ball(PropKind.Ball, new(7.55f, 3.52f), 0.13f, 0.3f, new SKColor(0x3A, 0x8A, 0xE8), new SKColor(0xFF, 0xD8, 0x4A), RattleMode.None),
         };
-        var mobile = Hang(PropKind.Mobile, new Vector2(4.0f, 1.0f), 0.85f, 0.5f, 1f, new Vector2(4.0f, 0.3f), new SKColor(0x8A, 0x6A, 0x4A), _palette.Sample(0.5f));
+        var mobile = Hang(PropKind.Mobile, new Vector2(4.0f, 1.0f), new Vector2(0.85f, 0.5f), 1f, new Vector2(4.0f, 0.3f), new SKColor(0x8A, 0x6A, 0x4A), _palette.Sample(0.5f));
 
         Disaster(1, () => Kick(balls[0], -2.6f, -2.6f));
         Disaster(1, () => Kick(car, 1.6f));
@@ -479,53 +490,71 @@ internal sealed partial class Room
                 c.DrawRect(-4, 0, 16, FloorY, _fill);
                 _fill.Shader = null;
             }
-            switch (style)
-            {
-                case WallStyle.Stripes:
-                    for (float x = -4; x < 12; x += 0.5f) Rect(c, pattern.WithAlpha(110), x, 0, x + 0.22f, FloorY);
-                    break;
-                case WallStyle.Logs:
-                    for (float y = 0.22f; y < FloorY; y += 0.3f)
-                    {
-                        Rect(c, pattern, -4, y, 12, y + 0.04f);                                  // chinking gap
-                        Rect(c, PropArt.Shade(top, 1.08f), -4, y + 0.06f, 12, y + 0.11f);        // highlight
-                        Rect(c, PropArt.Shade(bottom, 0.85f), -4, y + 0.24f, 12, y + 0.3f);      // underside shadow
-                    }
-                    var rng = new Random(3);
-                    for (int i = 0; i < 40; i++)
-                    {
-                        float x = (float)rng.NextDouble() * 16 - 4, y = 0.3f + (int)(rng.NextDouble() * 13) * 0.3f + 0.12f;
-                        _fill.Color = pattern.WithAlpha(90);
-                        c.DrawOval(x, y, 0.05f, 0.03f, _fill);                                    // knots
-                    }
-                    break;
-                case WallStyle.Dots:
-                {
-                    SKColor[] dots = [_palette.Sample(0f), _palette.Sample(0.33f), _palette.Sample(0.66f), _palette.Sample(1f)];
-                    int k = 0;
-                    for (float y = 0.3f; y < FloorY - 0.2f; y += 0.45f)
-                        for (float x = -4 + (k % 2) * 0.22f; x < 12; x += 0.45f)
-                        {
-                            _fill.Color = dots[(k++) % 4].WithAlpha(70);
-                            c.DrawCircle(x, y, 0.05f, _fill);
-                        }
-                    break;
-                }
-                case WallStyle.Damask:
-                    for (float y = 0.3f; y < FloorY; y += 0.6f)
-                        for (float x = -4 + ((int)(y / 0.6f) % 2) * 0.35f; x < 12; x += 0.7f)
-                        {
-                            _fill.Color = pattern.WithAlpha(150);
-                            c.DrawOval(x, y, 0.07f, 0.12f, _fill);
-                            c.DrawOval(x, y, 0.13f, 0.04f, _fill);
-                        }
-                    break;
-            }
+            WallPattern(c, top, bottom, style, pattern);
             // baseboard + crown
             Rect(c, PropArt.Shade(bottom, 0.6f), -4, FloorY - 0.12f, 12, FloorY);
             Rect(c, PropArt.Shade(bottom, 1.1f), -4, FloorY - 0.13f, 12, FloorY - 0.11f);
             Rect(c, PropArt.Shade(top, 0.85f), -4, 0, 12, 0.06f);
         });
+    }
+
+    private void WallPattern(SKCanvas c, SKColor top, SKColor bottom, WallStyle style, SKColor pattern)
+    {
+        switch (style)
+        {
+            case WallStyle.Stripes:
+                for (float x = -4; x < 12; x += 0.5f) Rect(c, pattern.WithAlpha(110), x, 0, x + 0.22f, FloorY);
+                break;
+            case WallStyle.Logs:
+                LogWall(c, top, bottom, pattern);
+                break;
+            case WallStyle.Dots:
+                DotWall(c);
+                break;
+            case WallStyle.Damask:
+                DamaskWall(c, pattern);
+                break;
+        }
+    }
+
+    private void LogWall(SKCanvas c, SKColor top, SKColor bottom, SKColor pattern)
+    {
+        for (float y = 0.22f; y < FloorY; y += 0.3f)
+        {
+            Rect(c, pattern, -4, y, 12, y + 0.04f);                                  // chinking gap
+            Rect(c, PropArt.Shade(top, 1.08f), -4, y + 0.06f, 12, y + 0.11f);        // highlight
+            Rect(c, PropArt.Shade(bottom, 0.85f), -4, y + 0.24f, 12, y + 0.3f);      // underside shadow
+        }
+        var rng = new Random(3);
+        for (int i = 0; i < 40; i++)
+        {
+            float x = (float)rng.NextDouble() * 16 - 4, y = 0.3f + (int)(rng.NextDouble() * 13) * 0.3f + 0.12f;
+            _fill.Color = pattern.WithAlpha(90);
+            c.DrawOval(x, y, 0.05f, 0.03f, _fill);                                    // knots
+        }
+    }
+
+    private void DotWall(SKCanvas c)
+    {
+        SKColor[] dots = [_palette.Sample(0f), _palette.Sample(0.33f), _palette.Sample(0.66f), _palette.Sample(1f)];
+        int k = 0;
+        for (float y = 0.3f; y < FloorY - 0.2f; y += 0.45f)
+            for (float x = -4 + (k % 2) * 0.22f; x < 12; x += 0.45f)
+            {
+                _fill.Color = dots[(k++) % 4].WithAlpha(70);
+                c.DrawCircle(x, y, 0.05f, _fill);
+            }
+    }
+
+    private void DamaskWall(SKCanvas c, SKColor pattern)
+    {
+        for (float y = 0.3f; y < FloorY; y += 0.6f)
+            for (float x = -4 + ((int)(y / 0.6f) % 2) * 0.35f; x < 12; x += 0.7f)
+            {
+                _fill.Color = pattern.WithAlpha(150);
+                c.DrawOval(x, y, 0.07f, 0.12f, _fill);
+                c.DrawOval(x, y, 0.13f, 0.04f, _fill);
+            }
     }
 
     private void Floor(SKColor col, FloorStyle style)
@@ -568,13 +597,6 @@ internal sealed partial class Room
 
     private void Window(SKRect r, Outside outside)
     {
-        var panes = new[]
-        {
-            new SKRect(r.Left + 0.08f, r.Top + 0.08f, r.MidX - 0.03f, r.MidY - 0.03f),
-            new SKRect(r.MidX + 0.03f, r.Top + 0.08f, r.Right - 0.08f, r.MidY - 0.03f),
-            new SKRect(r.Left + 0.08f, r.MidY + 0.03f, r.MidX - 0.03f, r.Bottom - 0.08f),
-            new SKRect(r.MidX + 0.03f, r.MidY + 0.03f, r.Right - 0.08f, r.Bottom - 0.08f),
-        };
         var glass = new SKRect(r.Left + 0.08f, r.Top + 0.08f, r.Right - 0.08f, r.Bottom - 0.08f);
         SKColor[] sky = outside switch
         {
@@ -597,96 +619,117 @@ internal sealed partial class Room
             }
             c.Save();
             c.ClipRect(glass);
-            var rng = new Random(9);
-            switch (outside)
-            {
-                case Outside.Sunset:
-                    _fill.Color = new SKColor(0xFF, 0xE6, 0x9A);
-                    c.DrawCircle(glass.MidX + 0.15f, glass.Bottom - 0.35f, 0.25f, _fill);
-                    Hills(c, glass, PropArt.Shade(_palette.Sample(0.1f), 0.5f));
-                    break;
-                case Outside.Sunny:
-                    _fill.Color = new SKColor(0xFF, 0xF2, 0x9A);
-                    c.DrawCircle(glass.Right - 0.3f, glass.Top + 0.3f, 0.16f, _fill);
-                    _fill.Color = SKColors.White.WithAlpha(220);
-                    c.DrawOval(glass.Left + 0.45f, glass.Top + 0.45f, 0.25f, 0.08f, _fill);
-                    c.DrawCircle(glass.Left + 0.38f, glass.Top + 0.38f, 0.1f, _fill);
-                    Hills(c, glass, new SKColor(0x5C, 0xB0, 0x4C));
-                    break;
-                default:
-                    for (int i = 0; i < 30; i++)
-                    {
-                        _fill.Color = SKColors.White.WithAlpha((byte)(120 + rng.Next(130)));
-                        c.DrawCircle(glass.Left + (float)rng.NextDouble() * glass.Width, glass.Top + (float)rng.NextDouble() * glass.Height * 0.6f, 0.008f + 0.008f * (float)rng.NextDouble(), _fill);
-                    }
-                    if (outside == Outside.SnowNight)
-                    {
-                        // snowy ground and pines outside
-                        _fill.Color = new SKColor(0xD8, 0xE4, 0xF4);
-                        c.DrawRect(glass.Left, glass.Bottom - 0.25f, glass.Width, 0.25f, _fill);
-                        for (int i = 0; i < 4; i++) Pine(c, glass.Left + 0.2f + i * glass.Width / 4, glass.Bottom - 0.2f, 0.45f + 0.1f * (i % 2));
-                    }
-                    else if (outside == Outside.Aurora)
-                    {
-                        Hills(c, glass, new SKColor(0x0A, 0x16, 0x22));
-                        for (int i = 0; i < 4; i++) Pine(c, glass.Left + 0.15f + i * glass.Width / 4, glass.Bottom, 0.5f);
-                    }
-                    break;
-            }
+            WindowView(c, glass, outside);
             c.Restore();
             // muntins + sill
-            Rect(c, frame, glass.MidX - 0.03f, glass.Top, glass.MidX + 0.03f, glass.Bottom);
-            Rect(c, frame, glass.Left, glass.MidY - 0.03f, glass.Right, glass.MidY + 0.03f);
+            Muntins(c, frame, glass);
             Line(c, frame, 0.08f, glass);
             RoundRect(c, PropArt.Shade(frame, 0.92f), r.Left - 0.12f, r.Bottom + 0.02f, r.Right + 0.12f, r.Bottom + 0.12f, 0.02f);
         });
 
-        if (outside == Outside.Aurora || outside == Outside.SnowNight)
+        if (outside is not (Outside.Aurora or Outside.SnowNight)) return;
+        _animatedBack.Add((c, _, time, f) =>
         {
-            _animatedBack.Add((c, glow, time, f) =>
-            {
-                c.Save();
-                c.ClipRect(glass);
-                if (outside == Outside.Aurora)
-                {
-                    // shimmering aurora ribbons behind the window
-                    for (int k = 0; k < 2; k++)
-                    {
-                        using var path = new SKPath();
-                        float baseY = glass.Top + glass.Height * (0.2f + 0.15f * k);
-                        path.MoveTo(glass.Left - 0.1f, baseY);
-                        for (float x = glass.Left; x <= glass.Right + 0.1f; x += 0.08f)
-                            path.LineTo(x, baseY + 0.08f * MathF.Sin(x * 3f + time * (0.6f + 0.3f * k) + k));
-                        for (float x = glass.Right + 0.1f; x >= glass.Left - 0.1f; x -= 0.08f)
-                            path.LineTo(x, baseY + 0.32f + 0.05f * MathF.Sin(x * 2f + time * 0.4f));
-                        path.Close();
-                        var col = _palette.Sample(k * 0.6f);
-                        byte a = (byte)(90 + 90 * f.Mid);
-                        using var g = SKShader.CreateLinearGradient(new SKPoint(0, baseY - 0.1f), new SKPoint(0, baseY + 0.4f),
-                            new[] { col.WithAlpha(0), col.WithAlpha(a), col.WithAlpha(0) }, null, SKShaderTileMode.Clamp);
-                        _fill.Shader = g;
-                        _fill.Color = SKColors.White;
-                        c.DrawPath(path, _fill);
-                        _fill.Shader = null;
-                    }
-                }
-                else
-                {
-                    // falling snow outside
-                    for (int i = 0; i < 26; i++)
-                    {
-                        float sx = glass.Left + ((i * 0.37f + MathF.Sin(time * 0.7f + i) * 0.03f) % glass.Width + glass.Width) % glass.Width;
-                        float sy = glass.Top + ((time * (0.12f + 0.04f * (i % 3)) + i * 0.29f) % glass.Height);
-                        _fill.Color = SKColors.White.WithAlpha(210);
-                        c.DrawCircle(sx, sy, 0.012f + 0.006f * (i % 3), _fill);
-                    }
-                }
-                c.Restore();
-                // repaint the muntins over the animation
-                Rect(c, frame, glass.MidX - 0.03f, glass.Top, glass.MidX + 0.03f, glass.Bottom);
-                Rect(c, frame, glass.Left, glass.MidY - 0.03f, glass.Right, glass.MidY + 0.03f);
-            });
+            c.Save();
+            c.ClipRect(glass);
+            if (outside == Outside.Aurora) AuroraRibbons(c, glass, time, f);
+            else SnowOutside(c, glass, time);
+            c.Restore();
+            Muntins(c, frame, glass); // repaint them over the animation
+        });
+    }
+
+    /// <summary>The still part of what's outside the window (clipped to the glass).</summary>
+    private void WindowView(SKCanvas c, SKRect glass, Outside outside)
+    {
+        switch (outside)
+        {
+            case Outside.Sunset:
+                _fill.Color = new SKColor(0xFF, 0xE6, 0x9A);
+                c.DrawCircle(glass.MidX + 0.15f, glass.Bottom - 0.35f, 0.25f, _fill);
+                Hills(c, glass, PropArt.Shade(_palette.Sample(0.1f), 0.5f));
+                break;
+            case Outside.Sunny:
+                _fill.Color = new SKColor(0xFF, 0xF2, 0x9A);
+                c.DrawCircle(glass.Right - 0.3f, glass.Top + 0.3f, 0.16f, _fill);
+                _fill.Color = SKColors.White.WithAlpha(220);
+                c.DrawOval(glass.Left + 0.45f, glass.Top + 0.45f, 0.25f, 0.08f, _fill);
+                c.DrawCircle(glass.Left + 0.38f, glass.Top + 0.38f, 0.1f, _fill);
+                Hills(c, glass, new SKColor(0x5C, 0xB0, 0x4C));
+                break;
+            default:
+                NightSky(c, glass);
+                if (outside == Outside.SnowNight) SnowyGround(c, glass);
+                else if (outside == Outside.Aurora) DarkHills(c, glass);
+                break;
         }
+    }
+
+    private void NightSky(SKCanvas c, SKRect glass)
+    {
+        var rng = new Random(9);
+        for (int i = 0; i < 30; i++)
+        {
+            _fill.Color = SKColors.White.WithAlpha((byte)(120 + rng.Next(130)));
+            c.DrawCircle(glass.Left + (float)rng.NextDouble() * glass.Width, glass.Top + (float)rng.NextDouble() * glass.Height * 0.6f, 0.008f + 0.008f * (float)rng.NextDouble(), _fill);
+        }
+    }
+
+    /// <summary>Snowy ground and pines outside.</summary>
+    private void SnowyGround(SKCanvas c, SKRect glass)
+    {
+        _fill.Color = new SKColor(0xD8, 0xE4, 0xF4);
+        c.DrawRect(glass.Left, glass.Bottom - 0.25f, glass.Width, 0.25f, _fill);
+        for (int i = 0; i < 4; i++) Pine(c, glass.Left + 0.2f + i * glass.Width / 4, glass.Bottom - 0.2f, 0.45f + 0.1f * (i % 2));
+    }
+
+    private void DarkHills(SKCanvas c, SKRect glass)
+    {
+        Hills(c, glass, new SKColor(0x0A, 0x16, 0x22));
+        for (int i = 0; i < 4; i++) Pine(c, glass.Left + 0.15f + i * glass.Width / 4, glass.Bottom, 0.5f);
+    }
+
+    /// <summary>Shimmering aurora ribbons behind the window.</summary>
+    private void AuroraRibbons(SKCanvas c, SKRect glass, float time, AudioFrame f)
+    {
+        for (int k = 0; k < 2; k++)
+        {
+            using var path = new SKPath();
+            float baseY = glass.Top + glass.Height * (0.2f + 0.15f * k);
+            path.MoveTo(glass.Left - 0.1f, baseY);
+            for (float x = glass.Left; x <= glass.Right + 0.1f; x += 0.08f)
+                path.LineTo(x, baseY + 0.08f * MathF.Sin(x * 3f + time * (0.6f + 0.3f * k) + k));
+            for (float x = glass.Right + 0.1f; x >= glass.Left - 0.1f; x -= 0.08f)
+                path.LineTo(x, baseY + 0.32f + 0.05f * MathF.Sin(x * 2f + time * 0.4f));
+            path.Close();
+            var col = _palette.Sample(k * 0.6f);
+            byte a = (byte)(90 + 90 * f.Mid);
+            using var g = SKShader.CreateLinearGradient(new SKPoint(0, baseY - 0.1f), new SKPoint(0, baseY + 0.4f),
+                new[] { col.WithAlpha(0), col.WithAlpha(a), col.WithAlpha(0) }, null, SKShaderTileMode.Clamp);
+            _fill.Shader = g;
+            _fill.Color = SKColors.White;
+            c.DrawPath(path, _fill);
+            _fill.Shader = null;
+        }
+    }
+
+    /// <summary>Falling snow behind the window.</summary>
+    private void SnowOutside(SKCanvas c, SKRect glass, float time)
+    {
+        for (int i = 0; i < 26; i++)
+        {
+            float sx = glass.Left + ((i * 0.37f + MathF.Sin(time * 0.7f + i) * 0.03f) % glass.Width + glass.Width) % glass.Width;
+            float sy = glass.Top + ((time * (0.12f + 0.04f * (i % 3)) + i * 0.29f) % glass.Height);
+            _fill.Color = SKColors.White.WithAlpha(210);
+            c.DrawCircle(sx, sy, 0.012f + 0.006f * (i % 3), _fill);
+        }
+    }
+
+    /// <summary>The bars dividing the window panes.</summary>
+    private void Muntins(SKCanvas c, SKColor frame, SKRect glass)
+    {
+        Rect(c, frame, glass.MidX - 0.03f, glass.Top, glass.MidX + 0.03f, glass.Bottom);
+        Rect(c, frame, glass.Left, glass.MidY - 0.03f, glass.Right, glass.MidY + 0.03f);
     }
 
     private void Line(SKCanvas c, SKColor col, float w, SKRect r)

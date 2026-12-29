@@ -13,10 +13,7 @@ public sealed class AudioEngine : IDisposable
     }
 
     public AudioFrame Frame => _analyzer.Frame;
-    public int BandCount => _analyzer.BandCount;
     public string Status => _capture.Status;
-    public string DeviceName => _capture.DeviceName;
-    public AudioSource Source => _capture.Source;
 
     public void Start() => _capture.Start();
 
@@ -24,7 +21,7 @@ public sealed class AudioEngine : IDisposable
     public void Configure(AudioSource source, string? microphoneId, float microphoneGain) =>
         _capture.Configure(source, microphoneId, microphoneGain);
 
-    public IReadOnlyList<AudioDeviceInfo> ListMicrophones() => _capture.ListMicrophones();
+    public static IReadOnlyList<AudioDeviceInfo> ListMicrophones() => AudioCapture.ListMicrophones();
 
     public AudioFrame Update(float dt)
     {

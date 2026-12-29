@@ -61,7 +61,7 @@ public sealed class TvStreamService : IAsyncDisposable
     public int Viewers => _videoHub.Count;
 
     /// <summary>The addresses to open on the TV, e.g. http://192.168.1.20:8765.</summary>
-    public IReadOnlyList<string> Addresses => LanAddresses().Select(ip => $"http://{ip}:{_settings.Tv.Port}").ToList();
+    public IReadOnlyList<string> GetAddresses() => LanAddresses().Select(ip => $"http://{ip}:{_settings.Tv.Port}").ToList();
 
     /// <summary>The encoder in use, e.g. "NVIDIA", once streaming has started.</summary>
     public string? EncoderLabel => _encoder?.Label;
@@ -71,6 +71,9 @@ public sealed class TvStreamService : IAsyncDisposable
 
     /// <summary>Viewers came or went, or something went wrong. Raised on any thread.</summary>
     public event Action? StatusChanged;
+
+    /// <summary>Streaming turned itself off because a scene couldn't be drawn (see <see cref="LastError"/>). Raised on any thread.</summary>
+    public event Action? Failed;
 
     // ---------------------------------------------------------------- on / off
 
@@ -101,6 +104,11 @@ public sealed class TvStreamService : IAsyncDisposable
         builder.WebHost.UseUrls($"http://0.0.0.0:{_settings.Tv.Port}");
         var web = builder.Build();
         web.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
+        web.Use(async (ctx, next) =>
+        {
+            if (IsFromTvPage(ctx.Request.Host, ctx.Request.Headers.Origin)) await next(ctx);
+            else ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        });
         string page = PageHtml();
         web.MapGet("/", (HttpContext ctx) =>
         {
@@ -141,7 +149,7 @@ public sealed class TvStreamService : IAsyncDisposable
         _show?.Dispose();
         _show = null;
         using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
-            try { await web.StopAsync(cts.Token); } catch { }
+            try { await web.StopAsync(cts.Token); } catch { /* took too long: disposing it below ends it anyway */ }
         await web.DisposeAsync();
         StatusChanged?.Invoke();
     }
@@ -199,8 +207,12 @@ public sealed class TvStreamService : IAsyncDisposable
             try
             {
                 video = StartVideo();
-                init = await video.InitSegment.WaitAsync(TimeSpan.FromSeconds(20));
+                init = await video.InitSegment.WaitAsync(TimeSpan.FromSeconds(20), ctx.RequestAborted);
                 if (LastError != null) { LastError = null; StatusChanged?.Invoke(); } // working again
+            }
+            catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
+            {
+                return; // this TV left while waiting: not a video problem, and others may still be watching
             }
             catch (Exception ex)
             {
@@ -264,10 +276,20 @@ public sealed class TvStreamService : IAsyncDisposable
         lock (_videoLock)
         {
             if (!ReferenceEquals(video, _video)) return;
-            LastError = $"The video stopped ({video.LastError ?? "FFmpeg exited"}); TVs reconnect by themselves.";
+            LastError = video.DrawingError is { } error
+                ? $"Streaming stopped: {error}"
+                : $"The video stopped ({video.LastError ?? "FFmpeg exited"}); TVs reconnect by themselves.";
             StopVideo(video);
         }
         StatusChanged?.Invoke();
+        if (video.DrawingError != null) _ = StopAfterFailureAsync();
+    }
+
+    /// <summary>Turns streaming off: TVs reconnecting would only hit the same drawing error over and over.</summary>
+    private async Task StopAfterFailureAsync()
+    {
+        await StopAsync();
+        Failed?.Invoke();
     }
 
     /// <summary>Stops <paramref name="video"/> if it's still the current one, and disconnects its viewers.</summary>
@@ -302,6 +324,22 @@ public sealed class TvStreamService : IAsyncDisposable
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// <summary>
+    /// Whether a request may be served. Browsers let any website open a WebSocket to this PC, which would let it
+    /// control the music and listen in, so only our own page may: the origin must be the address it was loaded from.
+    /// That address must be an IP or this PC's name, because a website can point its own domain at this PC.
+    /// </summary>
+    /// <param name="origin">The page making the request; browsers always send it with WebSockets, not for the page itself.</param>
+    internal static bool IsFromTvPage(HostString host, string? origin)
+    {
+        string name = host.Host;
+        bool isThisPc = IPAddress.TryParse(name.Trim('[', ']'), out _)
+            || name.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || name.Split('.')[0].Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+        if (!isThisPc || string.IsNullOrEmpty(origin)) return isThisPc;
+        return Uri.TryCreate(origin, UriKind.Absolute, out var page) && page.Authority.Equals(host.Value, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>The TV page, built into the app.</summary>
     private static string PageHtml()

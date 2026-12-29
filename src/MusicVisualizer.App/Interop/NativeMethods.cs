@@ -41,14 +41,14 @@ internal static partial class NativeMethods
     // ---- idle mode
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct LASTINPUTINFO
+    public struct LastInputInfo
     {
         public uint cbSize;
         public uint dwTime;
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct POINT
+    public struct NativePoint
     {
         public int X;
         public int Y;
@@ -57,7 +57,7 @@ internal static partial class NativeMethods
     /// <summary>Tick count (GetTickCount) of the last keyboard or mouse input in this session.</summary>
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool GetLastInputInfo(ref LASTINPUTINFO plii);
+    public static partial bool GetLastInputInfo(ref LastInputInfo plii);
 
     /// <summary>Whether the user is busy with a full-screen app, game or presentation, or away (locked).</summary>
     [LibraryImport("shell32.dll")]
@@ -65,7 +65,7 @@ internal static partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool GetCursorPos(out POINT lpPoint);
+    public static partial bool GetCursorPos(out NativePoint lpPoint);
 
     public static readonly nint HWND_TOPMOST = -1;
     public const uint SWP_NOACTIVATE = 0x0010;

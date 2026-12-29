@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using MusicVisualizer.Settings;
 using MusicVisualizer.Visuals;
 using SkiaSharp;
@@ -8,6 +9,25 @@ namespace MusicVisualizer.Tests;
 public class SettingsTests
 {
     private const string OldFormat = """{"Visualizer":"Bars","PaletteIndex":3,"Glow":false}""";
+
+    [Fact]
+    public void Saving_replaces_the_file_and_a_failed_save_leaves_the_old_one()
+    {
+        var folder = Directory.CreateTempSubdirectory("mv-settings-");
+        try
+        {
+            string path = Path.Combine(folder.FullName, "settings.json");
+            new AppSettings { Visualizer = "Bars" }.Save(path);
+            new AppSettings { Visualizer = "Rain" }.Save(path);
+            Assert.Equal("Rain", AppSettings.FromJson(File.ReadAllText(path)).Visualizer);
+            Assert.Single(folder.GetFiles()); // nothing unfinished left behind
+
+            using (File.Create(path + ".tmp")) // in use, so the new file can't be written
+                new AppSettings { Visualizer = "Space" }.Save(path);
+            Assert.Equal("Rain", AppSettings.FromJson(File.ReadAllText(path)).Visualizer);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
 
     [Fact]
     public void Old_settings_file_migrates_palette_index_to_name_and_defaults_new_fields()

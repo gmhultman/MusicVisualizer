@@ -22,11 +22,7 @@ public sealed class Rotation
         if (pos >= 0)
             return enabled[Mod(pos + Math.Sign(direction == 0 ? 1 : direction), enabled.Count)];
 
-        if (direction >= 0)
-        {
-            foreach (int i in enabled) if (i > current) return i;
-            return enabled[0];
-        }
+        if (direction >= 0) return enabled.FirstOrDefault(i => i > current, enabled[0]);
         for (int k = enabled.Count - 1; k >= 0; k--) if (enabled[k] < current) return enabled[k];
         return enabled[^1];
     }

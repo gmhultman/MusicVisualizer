@@ -39,6 +39,36 @@ internal sealed class SeasonsParticlesAtlas : IDisposable
         Build(scale);
     }
 
+    private void PaintSeed(SKCanvas c, SKPaint fill, SKPaint stroke)
+    {
+        float u = SeedSize, cx = Seed.MidX, cy = Seed.MidY;
+        float hub = cy - u * 0.12f, puff = u * 0.34f;
+        // A faint haze where the filaments overlap, so it reads as soft fluff rather than a wire star.
+        using (var g = SKShader.CreateRadialGradient(new SKPoint(cx, hub), puff,
+                   [new SKColor(255, 255, 255, 110), new SKColor(255, 255, 255, 40), new SKColor(255, 255, 255, 0)],
+                   [0f, 0.55f, 1f], SKShaderTileMode.Clamp))
+        {
+            fill.Shader = g;
+            c.DrawCircle(cx, hub, puff, fill);
+            fill.Shader = null;
+        }
+        stroke.StrokeWidth = MathF.Max(0.5f, u * 0.02f);
+        for (int k = 0; k < 18; k++)
+        {
+            // Filaments all round, the upper ones longer and brighter (the seed hangs beneath its parachute).
+            float a = MathF.Tau * k / 18f;
+            float up = 0.5f - 0.5f * MathF.Sin(a); // 1 at the top, 0 at the bottom
+            float len = puff * (0.7f + 0.3f * up);
+            stroke.Color = new SKColor(255, 255, 255, (byte)(60 + 90 * up));
+            c.DrawLine(cx, hub, cx + MathF.Cos(a) * len, hub + MathF.Sin(a) * len, stroke);
+        }
+        stroke.Color = new SKColor(255, 255, 255, 130);
+        stroke.StrokeWidth = MathF.Max(0.5f, u * 0.025f);
+        c.DrawLine(cx, hub, cx, cy + u * 0.36f, stroke);
+        fill.Color = new SKColor(235, 225, 200, 220);
+        c.DrawOval(cx, cy + u * 0.38f, u * 0.035f, u * 0.08f, fill);
+    }
+
     private void Build(float s)
     {
         int Px(float refPx) => Math.Max(4, (int)MathF.Ceiling(refPx * s));
@@ -81,34 +111,7 @@ internal sealed class SeasonsParticlesAtlas : IDisposable
 
         // ---- dandelion seed: a tiny seed, a thread of stalk and a fine umbrella of filaments
         Seed = Cell(cellSeed);
-        {
-            float u = SeedSize, cx = Seed.MidX, cy = Seed.MidY;
-            float hub = cy - u * 0.12f, puff = u * 0.34f;
-            // A faint haze where the filaments overlap, so it reads as soft fluff rather than a wire star.
-            using (var g = SKShader.CreateRadialGradient(new SKPoint(cx, hub), puff,
-                       [new SKColor(255, 255, 255, 110), new SKColor(255, 255, 255, 40), new SKColor(255, 255, 255, 0)],
-                       [0f, 0.55f, 1f], SKShaderTileMode.Clamp))
-            {
-                fill.Shader = g;
-                c.DrawCircle(cx, hub, puff, fill);
-                fill.Shader = null;
-            }
-            stroke.StrokeWidth = MathF.Max(0.5f, u * 0.02f);
-            for (int k = 0; k < 18; k++)
-            {
-                // Filaments all round, the upper ones longer and brighter (the seed hangs beneath its parachute).
-                float a = MathF.Tau * k / 18f;
-                float up = 0.5f - 0.5f * MathF.Sin(a); // 1 at the top, 0 at the bottom
-                float len = puff * (0.7f + 0.3f * up);
-                stroke.Color = new SKColor(255, 255, 255, (byte)(60 + 90 * up));
-                c.DrawLine(cx, hub, cx + MathF.Cos(a) * len, hub + MathF.Sin(a) * len, stroke);
-            }
-            stroke.Color = new SKColor(255, 255, 255, 130);
-            stroke.StrokeWidth = MathF.Max(0.5f, u * 0.025f);
-            c.DrawLine(cx, hub, cx, cy + u * 0.36f, stroke);
-            fill.Color = new SKColor(235, 225, 200, 220);
-            c.DrawOval(cx, cy + u * 0.38f, u * 0.035f, u * 0.08f, fill);
-        }
+        PaintSeed(c, fill, stroke);
 
         // ---- leaves: two shapes, each at several flip angles (squashed across the leaf)
         using var oval = OvalLeafPath();
@@ -123,7 +126,7 @@ internal sealed class SeasonsParticlesAtlas : IDisposable
                 c.Save();
                 c.Translate(r.MidX, r.MidY);
                 c.Scale(LeafSize * FrameSquash[fr], LeafSize);
-                DrawLeaf(c, shape == 0 ? oval : shape == 1 ? round : maple, shape, fill, stroke, LeafSize * FrameSquash[fr]);
+                DrawLeaf(c, shape switch { 0 => oval, 1 => round, _ => maple }, shape, fill, stroke, LeafSize * FrameSquash[fr]);
                 c.Restore();
             }
         }
@@ -263,12 +266,12 @@ internal sealed class SeasonsParticlesBatch
         _xf = new SKRotationScaleMatrix[capacity];
         _colors = new SKColor[capacity];
         var tiers = new List<(SKRect[], SKRotationScaleMatrix[], SKColor[])>();
-        for (int n = 32; ; n *= 2)
+        int size = 16;
+        do
         {
-            int size = Math.Min(n, capacity);
+            size = Math.Min(size * 2, capacity);
             tiers.Add((new SKRect[size], new SKRotationScaleMatrix[size], new SKColor[size]));
-            if (size >= capacity) break;
-        }
+        } while (size < capacity);
         _tiers = tiers.ToArray();
     }
 

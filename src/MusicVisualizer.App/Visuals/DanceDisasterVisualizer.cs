@@ -124,105 +124,121 @@ public sealed class DanceDisasterVisualizer : IVisualizer
         _sinceDisaster += dt;
         _quietFor = _energy < 0.12f ? _quietFor + dt : 0f;
 
-        if (_phase == Phase.Party)
+        if (_phase == Phase.Party) DirectParty(frame, dt, room, dancer);
+        else DirectTidying(dt, room, dancer);
+    }
+
+    private void DirectParty(AudioFrame frame, float dt, Room room, Ragdoll dancer)
+    {
+        // Chaos builds while the music is going; big beats and drops push it faster.
+        _chaos += dt * MathF.Max(0f, _energy - 0.2f) * 0.055f;
+        if (frame.Beat)
         {
-            // Chaos builds while the music is going; big beats and drops push it faster.
-            _chaos += dt * MathF.Max(0f, _energy - 0.2f) * 0.055f;
-            if (frame.Beat)
-            {
-                room.Rattle(0.25f + 0.75f * frame.BeatStrength * _energy, PhysicsStep);
-                _shakeAmount = MathF.Max(_shakeAmount, 0.012f * frame.BeatStrength * (1 + _level));
-                _chaos += 0.012f * frame.BeatStrength;
-                if (frame.BeatStrength > 0.8f && _energy > 0.5f) _chaos += 0.06f; // a drop!
-            }
-            _chaos = MathF.Min(_chaos, 1.05f);
-
-            while (_level < ChaosThresholds.Length && _chaos >= ChaosThresholds[_level])
-            {
-                _level++;
-                room.TriggerDisaster(_level);
-                _sinceDisaster = 0;
-                _shakeAmount = MathF.Max(_shakeAmount, 0.03f + 0.025f * _level);
-            }
-
-            // Calm down → tidy up (after a quiet spell, or a while after the finale).
-            bool calm = _quietFor > 3f || (_level >= ChaosThresholds.Length && _sinceDisaster > 14f);
-            if (_level > 0 && calm && dancer.State == DancerState.Dancing)
-            {
-                _phase = Phase.Tidying;
-                _phaseTime = 0;
-                _roomTidying = false;
-                dancer.StartTidy(room.MessiestX ?? dancer.HomeX);
-            }
+            room.Rattle(0.25f + 0.75f * frame.BeatStrength * _energy, PhysicsStep);
+            _shakeAmount = MathF.Max(_shakeAmount, 0.012f * frame.BeatStrength * (1 + _level));
+            _chaos += 0.012f * frame.BeatStrength;
+            if (frame.BeatStrength > 0.8f && _energy > 0.5f) _chaos += 0.06f; // a drop!
         }
-        else
+        _chaos = MathF.Min(_chaos, 1.05f);
+
+        while (_level < ChaosThresholds.Length && _chaos >= ChaosThresholds[_level])
         {
-            // The dancer sweeps first, then the room magically puts itself back.
-            if (!_roomTidying && (dancer.IsTidyDone || _phaseTime > 8f))
-            {
-                room.BeginTidy();
-                _roomTidying = true;
-            }
-            if (_roomTidying && (room.UpdateTidy(dt) || _phaseTime > 16f))
-            {
-                dancer.StopTidy();
-                _phase = Phase.Party;
-                _phaseTime = 0;
-                _chaos = 0;
-                _level = 0;
-                for (int i = 0; i < 6; i++) Spawn(FxKind.Sparkle, new Vector2(1f + (float)_rng.NextDouble() * 6f, 1f + (float)_rng.NextDouble() * 2.5f));
-            }
+            _level++;
+            room.TriggerDisaster(_level);
+            _sinceDisaster = 0;
+            _shakeAmount = MathF.Max(_shakeAmount, 0.03f + 0.025f * _level);
+        }
+
+        // Calm down → tidy up (after a quiet spell, or a while after the finale).
+        bool calm = _quietFor > 3f || (_level >= ChaosThresholds.Length && _sinceDisaster > 14f);
+        if (_level > 0 && calm && dancer.State == DancerState.Dancing)
+        {
+            _phase = Phase.Tidying;
+            _phaseTime = 0;
+            _roomTidying = false;
+            dancer.StartTidy(room.MessiestX ?? dancer.HomeX);
+        }
+    }
+
+    private void DirectTidying(float dt, Room room, Ragdoll dancer)
+    {
+        // The dancer sweeps first, then the room magically puts itself back.
+        if (!_roomTidying && (dancer.IsTidyDone || _phaseTime > 8f))
+        {
+            room.BeginTidy();
+            _roomTidying = true;
+        }
+        if (_roomTidying && (room.UpdateTidy(dt) || _phaseTime > 16f))
+        {
+            dancer.StopTidy();
+            _phase = Phase.Party;
+            _phaseTime = 0;
+            _chaos = 0;
+            _level = 0;
+            for (int i = 0; i < 6; i++) Spawn(FxKind.Sparkle, new Vector2(1f + (float)_rng.NextDouble() * 6f, 1f + (float)_rng.NextDouble() * 2.5f));
         }
     }
 
     private void DetectBonksAndLandings(Room room, Ragdoll dancer, float dt)
     {
-        var head = dancer.Head;
         foreach (var body in room.Props)
         {
             var v = body.Velocity(PhysicsStep);
-            float speed = v.Length();
             var c = body.Center;
             float r = body.Kind == BodyKind.Circle ? body.Radius : MathF.Max(body.Size.X, body.Size.Y) * 0.5f;
 
             if (_bonkCooldown.TryGetValue(body, out float cd)) _bonkCooldown[body] = cd - dt;
+            if (CanBonk(body, v.Length(), room, dancer) && Hits(dancer, c, r)) Bonk(body, v, dancer);
+            PuffOnLanding(body, c, v, r);
+            if (dancer.State == DancerState.Dancing) MaybeTrip(body, c, v, dancer);
+        }
+    }
 
-            // Bonk: something fast hits the dancer's head or upper body.
-            // (Not while the room tidies itself: props fly home with collisions off.)
-            if (speed > 2.2f && !room.IsTidying && body.Collidable
-                && dancer.State is DancerState.Dancing or DancerState.Tidying
-                && (!_bonkCooldown.TryGetValue(body, out cd) || cd <= 0))
-            {
-                bool hit = Vector2.Distance(c, head.Pos) < head.Radius + r + 0.05f;
-                if (!hit)
-                    foreach (var j in dancer.Joints)
-                        if (j.Pos.Y < head.Pos.Y + 0.6f && Vector2.Distance(c, j.Pos) < r + 0.08f) { hit = true; break; }
-                if (hit)
-                {
-                    var kick = Vector2.Normalize(v + new Vector2(0, 0.001f)) * MathF.Min(speed * 0.5f, 4f);
-                    dancer.Knock(kick);
-                    _bonkCooldown[body] = 2f;
-                    _shakeAmount = MathF.Max(_shakeAmount, 0.04f);
-                    SpawnBubble(head.Pos + new Vector2(0.15f, -0.45f), BonkWords[_rng.Next(BonkWords.Length)]);
-                }
-            }
+    /// <summary>Fast enough to hurt, and the dancer is up and hasn't just been hit by the same thing.
+    /// (Not while the room tidies itself: props fly home with collisions off.)</summary>
+    private bool CanBonk(Body body, float speed, Room room, Ragdoll dancer) =>
+        speed > 2.2f && !room.IsTidying && body.Collidable
+        && dancer.State is DancerState.Dancing or DancerState.Tidying
+        && (!_bonkCooldown.TryGetValue(body, out float cd) || cd <= 0);
 
-            // Dust puff when something lands hard on the floor.
-            _prevVy.TryGetValue(body, out float prevVy);
-            if (prevVy > 2.5f && v.Y < 0.6f && c.Y > Room.FloorY - r - 0.25f)
-            {
-                for (int i = 0; i < 4; i++) Spawn(FxKind.Dust, new Vector2(c.X, Room.FloorY - 0.05f));
-                _shakeAmount = MathF.Max(_shakeAmount, 0.015f);
-            }
-            _prevVy[body] = v.Y;
+    /// <summary>Does something of radius <paramref name="r"/> at <paramref name="c"/> touch the dancer's head or upper body?</summary>
+    private static bool Hits(Ragdoll dancer, Vector2 c, float r)
+    {
+        var head = dancer.Head;
+        return Vector2.Distance(c, head.Pos) < head.Radius + r + 0.05f
+            || dancer.Joints.Any(j => j.Pos.Y < head.Pos.Y + 0.6f && Vector2.Distance(c, j.Pos) < r + 0.08f);
+    }
 
-            // Banana-peel moment: something rolling past the dancer's feet trips them up (sometimes).
-            if (dancer.State == DancerState.Dancing && body.Kind == BodyKind.Circle && MathF.Abs(v.X) > 0.8f
-                && c.Y > Room.FloorY - 0.4f && MathF.Abs(c.X - head.Pos.X) < 0.3f && _rng.NextDouble() < 0.08)
-            {
-                dancer.Trip();
-                SpawnBubble(head.Pos + new Vector2(0.15f, -0.45f), "WHOA!");
-            }
+    private void Bonk(Body body, Vector2 v, Ragdoll dancer)
+    {
+        var kick = Vector2.Normalize(v + new Vector2(0, 0.001f)) * MathF.Min(v.Length() * 0.5f, 4f);
+        dancer.Knock(kick);
+        _bonkCooldown[body] = 2f;
+        _shakeAmount = MathF.Max(_shakeAmount, 0.04f);
+        SpawnBubble(dancer.Head.Pos + new Vector2(0.15f, -0.45f), BonkWords[_rng.Next(BonkWords.Length)]);
+    }
+
+    /// <summary>Dust puff when something lands hard on the floor.</summary>
+    private void PuffOnLanding(Body body, Vector2 c, Vector2 v, float r)
+    {
+        _prevVy.TryGetValue(body, out float prevVy);
+        if (prevVy > 2.5f && v.Y < 0.6f && c.Y > Room.FloorY - r - 0.25f)
+        {
+            for (int i = 0; i < 4; i++) Spawn(FxKind.Dust, new Vector2(c.X, Room.FloorY - 0.05f));
+            _shakeAmount = MathF.Max(_shakeAmount, 0.015f);
+        }
+        _prevVy[body] = v.Y;
+    }
+
+    /// <summary>Banana-peel moment: something rolling past the dancer's feet trips them up (sometimes).</summary>
+    private void MaybeTrip(Body body, Vector2 c, Vector2 v, Ragdoll dancer)
+    {
+        var head = dancer.Head;
+        if (body.Kind == BodyKind.Circle && MathF.Abs(v.X) > 0.8f
+            && c.Y > Room.FloorY - 0.4f && MathF.Abs(c.X - head.Pos.X) < 0.3f && _rng.NextDouble() < 0.08)
+        {
+            dancer.Trip();
+            SpawnBubble(head.Pos + new Vector2(0.15f, -0.45f), "WHOA!");
         }
     }
 

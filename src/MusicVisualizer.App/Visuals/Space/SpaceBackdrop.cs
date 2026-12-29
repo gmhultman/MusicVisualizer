@@ -39,77 +39,113 @@ internal sealed class SpaceBackdrop : IDisposable
         using (var p = new SKPaint { Shader = bg })
             c.DrawRect(0, 0, w, h, p);
 
-        // Nebula: soft palette clouds strewn along a diagonal band, with darker dust lanes through it.
+        var k = new SkyKit(c, palette, rng, w, h, s, (float)rng.NextDouble() * 0.3f + 0.15f);
         using var paint = new SKPaint { IsAntialias = true, BlendMode = SKBlendMode.Plus };
-        float bandA = (float)rng.NextDouble() * 0.3f + 0.15f;
+        PaintNebula(k, paint);
+        PaintBrightCores(k, paint);
+        paint.BlendMode = SKBlendMode.SrcOver;
+        PaintDustLanes(k, paint);
+        paint.Shader = null;
+        PaintStarDust(k, paint);
+        PaintBrightStars(k, paint);
+
+        Sky = surface.Snapshot();
+    }
+
+    /// <summary>What the sky's layers are painted with.</summary>
+    /// <param name="BandA">Height (0..1) at which the nebula's diagonal band starts on the left.</param>
+    private readonly record struct SkyKit(SKCanvas Canvas, Palette Palette, Random Rng, int W, int H, float S, float BandA)
+    {
+        public bool Strip => H < W * 0.35f;
+        public float MinDim => MathF.Min(W, H);
+
+        /// <summary>The middle of the nebula band (0..1 down) at u (0..1 across).</summary>
+        public float BandY(float u) => Strip ? 0.5f : BandA + u * 0.45f;
+    }
+
+    /// <summary>Soft palette clouds strewn along a diagonal band.</summary>
+    private static void PaintNebula(in SkyKit k, SKPaint paint)
+    {
         for (int i = 0; i < 34; i++)
         {
-            float u = (float)rng.NextDouble();
-            float x = u * w * 1.1f - w * 0.05f;
-            float y = (strip ? 0.5f : bandA + u * 0.45f) * h + (float)(rng.NextDouble() - 0.5) * h * (strip ? 0.9f : 0.32f);
-            float r = (strip ? h * 0.5f : minDim * 0.16f) * (0.5f + (float)rng.NextDouble() * 1.4f);
-            var col = palette.Sample((float)rng.NextDouble());
-            byte a = (byte)(10 + rng.Next(24));
+            float u = (float)k.Rng.NextDouble();
+            float x = u * k.W * 1.1f - k.W * 0.05f;
+            float y = k.BandY(u) * k.H + (float)(k.Rng.NextDouble() - 0.5) * k.H * (k.Strip ? 0.9f : 0.32f);
+            float r = (k.Strip ? k.H * 0.5f : k.MinDim * 0.16f) * (0.5f + (float)k.Rng.NextDouble() * 1.4f);
+            var col = k.Palette.Sample((float)k.Rng.NextDouble());
+            byte a = (byte)(10 + k.Rng.Next(24));
             using var sh = SKShader.CreateRadialGradient(new SKPoint(x, y), r,
                 [col.WithAlpha(a), col.WithAlpha((byte)(a / 3)), col.WithAlpha(0)], [0f, 0.5f, 1f], SKShaderTileMode.Clamp);
             paint.Shader = sh;
-            c.DrawCircle(x, y, r, paint);
+            k.Canvas.DrawCircle(x, y, r, paint);
         }
-        // A couple of brighter cores.
+    }
+
+    /// <summary>A few brighter cores in the nebula.</summary>
+    private static void PaintBrightCores(in SkyKit k, SKPaint paint)
+    {
         for (int i = 0; i < 3; i++)
         {
-            float u = 0.2f + 0.6f * (float)rng.NextDouble();
-            float x = u * w, y = (strip ? 0.5f : bandA + u * 0.45f) * h;
-            float r = (strip ? h * 0.35f : minDim * 0.1f) * (0.6f + (float)rng.NextDouble());
-            var col = ColorUtil.Mix(palette.Sample((float)rng.NextDouble()), SKColors.White, 0.3f);
+            float u = 0.2f + 0.6f * (float)k.Rng.NextDouble();
+            float x = u * k.W, y = k.BandY(u) * k.H;
+            float r = (k.Strip ? k.H * 0.35f : k.MinDim * 0.1f) * (0.6f + (float)k.Rng.NextDouble());
+            var col = ColorUtil.Mix(k.Palette.Sample((float)k.Rng.NextDouble()), SKColors.White, 0.3f);
             using var sh = SKShader.CreateRadialGradient(new SKPoint(x, y), r,
                 [col.WithAlpha(34), col.WithAlpha(0)], (float[]?)null, SKShaderTileMode.Clamp);
             paint.Shader = sh;
-            c.DrawCircle(x, y, r, paint);
+            k.Canvas.DrawCircle(x, y, r, paint);
         }
-        paint.BlendMode = SKBlendMode.SrcOver;
+    }
+
+    /// <summary>Darker dust lanes through the nebula.</summary>
+    private static void PaintDustLanes(in SkyKit k, SKPaint paint)
+    {
         for (int i = 0; i < 10; i++)
         {
-            float u = (float)rng.NextDouble();
-            float x = u * w, y = (strip ? 0.5f : bandA + u * 0.45f) * h + (float)(rng.NextDouble() - 0.5) * h * 0.2f;
-            float r = (strip ? h * 0.3f : minDim * 0.08f) * (0.5f + (float)rng.NextDouble());
+            float u = (float)k.Rng.NextDouble();
+            float x = u * k.W, y = k.BandY(u) * k.H + (float)(k.Rng.NextDouble() - 0.5) * k.H * 0.2f;
+            float r = (k.Strip ? k.H * 0.3f : k.MinDim * 0.08f) * (0.5f + (float)k.Rng.NextDouble());
             var dark = new SKColor(2, 2, 6);
             using var sh = SKShader.CreateRadialGradient(new SKPoint(x, y), r,
                 [dark.WithAlpha(110), dark.WithAlpha(0)], (float[]?)null, SKShaderTileMode.Clamp);
             paint.Shader = sh;
-            c.DrawCircle(x, y, r, paint);
+            k.Canvas.DrawCircle(x, y, r, paint);
         }
-        paint.Shader = null;
+    }
 
-        // Star dust: many faint pinpricks, thicker inside the nebula band.
-        int dust = (int)(w * (float)h / (strip ? 900f : 2600f));
+    /// <summary>Star dust: many faint pinpricks, thicker inside the nebula band.</summary>
+    private static void PaintStarDust(in SkyKit k, SKPaint paint)
+    {
+        int dust = (int)(k.W * (float)k.H / (k.Strip ? 900f : 2600f));
         for (int i = 0; i < dust; i++)
         {
-            float u = (float)rng.NextDouble();
-            float x = u * w;
-            float y = rng.NextDouble() < 0.4 && !strip
-                ? (bandA + u * 0.45f) * h + (float)((rng.NextDouble() + rng.NextDouble() - 1) * h * 0.2)
-                : (float)rng.NextDouble() * h;
-            var tint = ColorUtil.Mix(SKColors.White, palette.Sample((float)rng.NextDouble()), 0.3f);
-            paint.Color = tint.WithAlpha((byte)(30 + rng.Next(120)));
-            c.DrawCircle(x, y, (0.35f + (float)rng.NextDouble() * 0.6f) * s, paint);
+            float u = (float)k.Rng.NextDouble();
+            float x = u * k.W;
+            float y = k.Rng.NextDouble() < 0.4 && !k.Strip
+                ? k.BandY(u) * k.H + (float)((k.Rng.NextDouble() + k.Rng.NextDouble() - 1) * k.H * 0.2)
+                : (float)k.Rng.NextDouble() * k.H;
+            var tint = ColorUtil.Mix(SKColors.White, k.Palette.Sample((float)k.Rng.NextDouble()), 0.3f);
+            paint.Color = tint.WithAlpha((byte)(30 + k.Rng.Next(120)));
+            k.Canvas.DrawCircle(x, y, (0.35f + (float)k.Rng.NextDouble() * 0.6f) * k.S, paint);
         }
-        // A few bright stars with little cross flares.
-        using var flare = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round };
-        for (int i = 0; i < (strip ? 6 : 9); i++)
-        {
-            float x = (float)rng.NextDouble() * w, y = (float)rng.NextDouble() * h;
-            var tint = ColorUtil.Mix(SKColors.White, palette.Sample((float)rng.NextDouble()), 0.35f);
-            float len = (4f + (float)rng.NextDouble() * 6f) * s;
-            flare.StrokeWidth = 0.8f * s;
-            flare.Color = tint.WithAlpha(110);
-            c.DrawLine(x - len, y, x + len, y, flare);
-            c.DrawLine(x, y - len, x, y + len, flare);
-            paint.Color = tint.WithAlpha(200);
-            c.DrawCircle(x, y, 1.3f * s, paint);
-        }
+    }
 
-        Sky = surface.Snapshot();
+    /// <summary>A few bright stars with little cross flares.</summary>
+    private static void PaintBrightStars(in SkyKit k, SKPaint paint)
+    {
+        using var flare = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round };
+        for (int i = 0; i < (k.Strip ? 6 : 9); i++)
+        {
+            float x = (float)k.Rng.NextDouble() * k.W, y = (float)k.Rng.NextDouble() * k.H;
+            var tint = ColorUtil.Mix(SKColors.White, k.Palette.Sample((float)k.Rng.NextDouble()), 0.35f);
+            float len = (4f + (float)k.Rng.NextDouble() * 6f) * k.S;
+            flare.StrokeWidth = 0.8f * k.S;
+            flare.Color = tint.WithAlpha(110);
+            k.Canvas.DrawLine(x - len, y, x + len, y, flare);
+            k.Canvas.DrawLine(x, y - len, x, y + len, flare);
+            paint.Color = tint.WithAlpha(200);
+            k.Canvas.DrawCircle(x, y, 1.3f * k.S, paint);
+        }
     }
 
     /// <summary>A shaded planet sprite, lit from the upper left, optionally ringed. The image is centred on the planet.</summary>

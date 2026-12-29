@@ -70,7 +70,7 @@ public sealed class FireVisualizer : IVisualizer
             float x = (i - 0.5f) * slot + slot / 2;
             float tw = slot * 1.45f;
             float th = maxH * 1.0f * _back.Height(i);
-            _flames.DrawTongue(canvas, x, baseY, tw, th, _back.Sway(i) * tw, _back.Wiggle(i) * tw, ctx.GlowCanvas, ctx.Scale, layers: 1);
+            _flames.DrawTongue(canvas, new Tongue(x, baseY, tw, th, _back.Sway(i) * tw, _back.Wiggle(i) * tw), ctx.GlowCanvas, layers: 1);
         }
         // Front row.
         _flames.BeginRow(ctx.Palette, baseY, maxH * 0.9f);
@@ -79,7 +79,7 @@ public sealed class FireVisualizer : IVisualizer
             float x = i * slot + slot / 2;
             float tw = slot * 1.15f;
             float th = maxH * 0.78f * _front.Height(i);
-            _flames.DrawTongue(canvas, x, baseY, tw, th, _front.Sway(i) * tw, _front.Wiggle(i) * tw);
+            _flames.DrawTongue(canvas, new Tongue(x, baseY, tw, th, _front.Sway(i) * tw, _front.Wiggle(i) * tw));
         }
 
         UpdateAndDrawEmbers(ctx, maxH);

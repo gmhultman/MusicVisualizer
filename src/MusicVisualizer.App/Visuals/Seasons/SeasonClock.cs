@@ -72,7 +72,7 @@ public readonly record struct SeasonState
 public static class SeasonClock
 {
     // Day-of-year for a (non-leap) month/day, counting Jan 1 as 0.
-    private static float D(int month, int day) => new DateTime(2001, month, day).DayOfYear - 1;
+    private static float D(int month, int day) => new DateOnly(2001, month, day).DayOfYear - 1;
 
     /// <summary>The day shown when a season is picked by hand: its most typical look.</summary>
     public static float OverrideDay(SeasonOverride season) => season switch
@@ -142,8 +142,8 @@ public static class SeasonClock
             elevation = -MathF.Sin(MathF.PI * progress);
         }
 
-        float daylight = SmoothStep(-0.08f, 0.25f, elevation);
-        float night = 1f - SmoothStep(-0.35f, -0.05f, elevation);
+        float daylight = FloatUtil.SmoothStep(-0.08f, 0.25f, elevation);
+        float night = 1f - FloatUtil.SmoothStep(-0.35f, -0.05f, elevation);
         float twilight = MathF.Exp(-MathF.Pow((elevation + 0.03f) / 0.14f, 2));
 
         float winter = Curve(day, WinterKeys), summer = Curve(day, SummerKeys);
@@ -206,10 +206,4 @@ public static class SeasonClock
     }
 
     private static float Mod(float a, float m) => ((a % m) + m) % m;
-
-    private static float SmoothStep(float a, float b, float x)
-    {
-        float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
-        return t * t * (3 - 2 * t);
-    }
 }

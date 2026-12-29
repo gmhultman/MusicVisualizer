@@ -72,30 +72,61 @@ public sealed class HighwayVisualizer : IVisualizer
     // The sky is opaque, so lights (sun, lamps, road edge, aurora, car lights) bloom over the scene instead.
     public bool GlowAbove => true;
 
+    /// <summary>Where things go in a frame, in pixels.</summary>
+    private readonly struct Layout
+    {
+        public Layout(in RenderContext ctx)
+        {
+            float w = ctx.Width, h = ctx.Height;
+            Strip = h < w * 0.35f;
+            // Full-screen overlay keeps the road low with smaller hills so it covers less of the desktop.
+            float overlayBaseY = Strip ? h * 0.78f : h * 0.9f;
+            BaseY = ctx.Overlay ? overlayBaseY : h * 0.72f;
+            float fullSizeAmp = ctx.Overlay ? h * 0.13f : h * 0.2f;
+            Amp = Strip ? h * 0.4f : fullSizeAmp;
+            NearBase = BaseY - Amp * 0.55f;
+            FarBase = NearBase - h * 0.02f;
+            FarTop = FarBase - h * 0.24f;
+            CarLength = Strip ? h * 0.45f : MathF.Min(w * 0.11f, h * 0.2f);
+            CarX = w * 0.28f;
+            RoadThickness = MathF.Max(5f * ctx.Scale, CarLength * 0.075f);
+        }
+
+        public bool Strip { get; }
+        public float BaseY { get; }          // the road at height 0
+        public float Amp { get; }            // height of a "full" hill
+        public float NearBase { get; }
+        public float FarBase { get; }
+        public float FarTop { get; }
+        public float CarLength { get; }
+        public float CarX { get; }
+        public float RoadThickness { get; }
+    }
+
     public void Render(in RenderContext ctx)
     {
-        var frame = ctx.Frame;
-        float w = ctx.Width, h = ctx.Height, s = ctx.Scale, dt = ctx.Dt;
-        bool strip = h < w * 0.35f;
-        _time += dt;
-
-        // ---- layout
-        // Full-screen overlay keeps the road low with smaller hills so it covers less of the desktop.
-        float baseY = ctx.Overlay ? (strip ? h * 0.78f : h * 0.9f) : h * 0.72f;
-        float amp = strip ? h * 0.4f : ctx.Overlay ? h * 0.13f : h * 0.2f;   // height of a "full" hill
-        float nearBase = baseY - amp * 0.55f;
-        float farBase = nearBase - h * 0.02f;
-        float farTop = farBase - h * 0.24f;
-        float propH = h * 0.15f;
-        float carLen = strip ? h * 0.45f : MathF.Min(w * 0.11f, h * 0.2f);
-        float carX = w * 0.28f;
-        float roadT = MathF.Max(5f * s, carLen * 0.075f);
-
-        EnsureRoad(w, s);
-        EnsureScenery(ctx, (int)w, (int)h, farTop, farBase, nearBase, propH);
+        _time += ctx.Dt;
+        var layout = new Layout(ctx);
+        EnsureRoad(ctx.Width, ctx.Scale);
+        EnsureScenery(ctx, layout);
         var theme = _theme!;
 
-        // ---- scroll the road; new samples enter at the right with the music as it is now
+        float speed = ScrollRoad(ctx, layout.Amp);
+        if (!ctx.Overlay) DrawBackground(ctx, theme, layout);
+        DrawRoad(ctx, theme, layout);
+
+        UpdateCar(ctx, layout, speed);
+        var pose = new HighwayCar.Pose(layout.CarX, _carY, _angle, layout.CarLength, _wheel, _squash);
+        _car.Draw(ctx.Canvas, ctx.GlowCanvas, pose, ctx.Palette.Colors[0], theme.Night, theme.Name == "Christmas");
+
+        if (theme.Snow && !layout.Strip) DrawSnow(ctx, speed);
+    }
+
+    /// <summary>Scrolls the road; new samples enter at the right with the music as it is now. Returns the speed.</summary>
+    private float ScrollRoad(in RenderContext ctx, float amp)
+    {
+        var frame = ctx.Frame;
+        float s = ctx.Scale, dt = ctx.Dt;
         if (frame.Beat) { _pendingBeat = true; _pendingStrength = Math.Max(_pendingStrength, frame.BeatStrength); }
         float speed = (240f + 420f * frame.Level + 160f * frame.Pulse) * s;
         _scroll += speed * dt;
@@ -107,34 +138,24 @@ public sealed class HighwayVisualizer : IVisualizer
             Array.Copy(_road, 1, _road, 0, _road.Length - 1);
             _road[^1] = NextSample(frame, maxStep, s);
         }
+        return speed;
+    }
 
-        // ---- background
-        if (!ctx.Overlay)
+    private void DrawBackground(in RenderContext ctx, HighwayTheme theme, in Layout layout)
+    {
+        var frame = ctx.Frame;
+        ctx.Canvas.DrawImage(_sky!, 0, 0, _image);
+        if (theme.Stars) DrawStars(ctx, frame, layout.NearBase);
+        if (theme.Aurora) DrawAurora(ctx, frame);
+        if (theme.SunSize > 0) DrawSun(ctx, theme, frame, layout.FarBase, layout.FarTop);
+        if (theme.Moon && ctx.GlowCanvas is { } g)
         {
-            ctx.Canvas.DrawImage(_sky!, 0, 0, _image);
-            if (theme.Stars) DrawStars(ctx, frame, nearBase);
-            if (theme.Aurora) DrawAurora(ctx, frame);
-            if (theme.SunSize > 0) DrawSun(ctx, theme, frame, farBase, farTop);
-            if (theme.Moon && ctx.GlowCanvas is { } g)
-            {
-                _fill.Color = new SKColor(0xC8, 0xD8, 0xFF, 50);
-                g.DrawCircle(w * 0.78f, nearBase * 0.32f, h * 0.11f, _fill);
-            }
-            DrawTiled(ctx.Canvas, _far!, _world * 0.12f, _farTop, w);
-            float nearOffset = DrawTiled(ctx.Canvas, _near!, _world * 0.45f, _nearTop, w);
-            DrawPropLights(ctx, theme, nearOffset, w, s);
+            _fill.Color = new SKColor(0xC8, 0xD8, 0xFF, 50);
+            g.DrawCircle(ctx.Width * 0.78f, layout.NearBase * 0.32f, ctx.Height * 0.11f, _fill);
         }
-
-        // ---- road
-        DrawRoad(ctx, theme, baseY, amp, roadT, w, h, s);
-
-        // ---- car
-        UpdateCar(frame, dt, carX, carLen, h, speed, baseY, amp);
-        var body = ctx.Palette.Colors[0];
-        _car.Draw(ctx.Canvas, ctx.GlowCanvas, carX, _carY, _angle, carLen, _wheel, _squash, body,
-                  theme.Night, theme.Name == "Christmas", s);
-
-        if (theme.Snow && !strip) DrawSnow(ctx, speed);
+        DrawTiled(ctx.Canvas, _far!, _world * 0.12f, _farTop);
+        float nearOffset = DrawTiled(ctx.Canvas, _near!, _world * 0.45f, _nearTop);
+        DrawPropLights(ctx, theme, nearOffset, ctx.Width, ctx.Scale);
     }
 
     // ------------------------------------------------------------------ road
@@ -143,7 +164,7 @@ public sealed class HighwayVisualizer : IVisualizer
     {
         float spacing = 10f * scale;
         int n = (int)MathF.Ceiling(w / spacing) + 4;
-        if (n == _road.Length && spacing == _spacing) return;
+        if (n == _road.Length && FloatUtil.Same(spacing, _spacing)) return;
         var old = _road;
         _road = new float[n];
         // Start with gentle rolling hills (not a flat line) until the music fills the road;
@@ -219,9 +240,11 @@ public sealed class HighwayVisualizer : IVisualizer
         path.LineTo(X(last), PointY(last, baseY, amp) + dy);
     }
 
-    private void DrawRoad(in RenderContext ctx, HighwayTheme t, float baseY, float amp, float roadT, float w, float h, float s)
+    private void DrawRoad(in RenderContext ctx, HighwayTheme t, in Layout layout)
     {
         var canvas = ctx.Canvas;
+        float w = ctx.Width, h = ctx.Height, s = ctx.Scale;
+        float baseY = layout.BaseY, amp = layout.Amp, roadT = layout.RoadThickness;
 
         // Ground below the road. In overlay mode it's only a light tint that fades out a short way below
         // the road, so the desktop stays visible underneath.
@@ -241,7 +264,7 @@ public sealed class HighwayVisualizer : IVisualizer
             _fill.Shader = null;
         }
 
-        if (t.Grid) DrawGrid(ctx, baseY, amp, roadT, w, h, s);
+        if (t.Grid) DrawGrid(ctx, layout);
 
         // Asphalt band
         BuildRoadPath(_path, baseY, amp, roadT / 2);
@@ -274,9 +297,11 @@ public sealed class HighwayVisualizer : IVisualizer
         }
     }
 
-    private void DrawGrid(in RenderContext ctx, float baseY, float amp, float roadT, float w, float h, float s)
+    private void DrawGrid(in RenderContext ctx, in Layout layout)
     {
         var canvas = ctx.Canvas;
+        float w = ctx.Width, h = ctx.Height, s = ctx.Scale;
+        float baseY = layout.BaseY, amp = layout.Amp, roadT = layout.RoadThickness;
         // Horizontal lines follow the road's shape, spreading out toward the viewer.
         // In overlay mode only a few, quickly fading, so the desktop shows through.
         int lines = ctx.Overlay ? 3 : 6;
@@ -301,8 +326,11 @@ public sealed class HighwayVisualizer : IVisualizer
 
     // ------------------------------------------------------------------ car
 
-    private void UpdateCar(AudioFrame frame, float dt, float carX, float L, float h, float speed, float baseY, float amp)
+    private void UpdateCar(in RenderContext ctx, in Layout layout, float speed)
     {
+        var frame = ctx.Frame;
+        float dt = ctx.Dt, h = ctx.Height;
+        float carX = layout.CarX, L = layout.CarLength, baseY = layout.BaseY, amp = layout.Amp;
         float yRear = RoadYAt(carX - 0.31f * L, baseY, amp);
         float yFront = RoadYAt(carX + 0.31f * L, baseY, amp);
         float roadY = (yRear + yFront) / 2;
@@ -351,8 +379,9 @@ public sealed class HighwayVisualizer : IVisualizer
 
     // ------------------------------------------------------------------ scenery
 
-    private void EnsureScenery(in RenderContext ctx, int w, int h, float farTop, float farBase, float nearBase, float propH)
+    private void EnsureScenery(in RenderContext ctx, in Layout layout)
     {
+        int w = (int)ctx.Width, h = (int)ctx.Height;
         var key = (ctx.Palette, w, h, ctx.Overlay);
         if (key == _cacheKey && _sky != null) return;
         _cacheKey = key;
@@ -366,16 +395,16 @@ public sealed class HighwayVisualizer : IVisualizer
             _sky = SKImage.Create(new SKImageInfo(1, 1));
             return;
         }
-        float s = ctx.Scale;
+        float s = ctx.Scale, nearBase = layout.NearBase, propH = ctx.Height * 0.15f;
         _sky = HighwayPainter.PaintSky(_theme, w, h, nearBase);
-        _farTop = farTop;
-        _far = HighwayPainter.PaintFar(_theme, w, farTop, farBase, nearBase + 4, s);
+        _farTop = layout.FarTop;
+        _far = HighwayPainter.PaintFar(_theme, new(w, _farTop, layout.FarBase, nearBase + 4, s));
         _nearTop = nearBase - propH * 1.6f;
-        _near = HighwayPainter.PaintNear(_theme, w, _nearTop, nearBase, h, propH, s, _lights);
+        _near = HighwayPainter.PaintNear(_theme, new(w, _nearTop, nearBase, h, s), propH, _lights);
     }
 
     /// <summary>Draws a seamlessly tiling strip scrolled left by <paramref name="offset"/>; returns the wrapped offset.</summary>
-    private float DrawTiled(SKCanvas canvas, SKImage image, float offset, float top, float w)
+    private float DrawTiled(SKCanvas canvas, SKImage image, float offset, float top)
     {
         float o = offset % image.Width;
         canvas.DrawImage(image, -o, top, _image);

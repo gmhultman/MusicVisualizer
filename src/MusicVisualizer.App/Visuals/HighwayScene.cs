@@ -108,6 +108,16 @@ internal sealed class HighwayTheme
 /// </summary>
 internal static class HighwayPainter
 {
+    /// <summary>A scenery strip: <paramref name="Top"/>, <paramref name="BaseY"/> (where things stand) and
+    /// <paramref name="Bottom"/> are screen heights.</summary>
+    public readonly record struct Strip(int Width, float Top, float BaseY, float Bottom, float Scale);
+
+    /// <summary>What the scenery is painted with.</summary>
+    private readonly record struct Brush(SKCanvas Canvas, SKPaint Paint, SKPath Path, HighwayTheme Theme);
+
+    /// <summary>Where a roadside prop stands, its size, and the top of its strip.</summary>
+    private readonly record struct PropSpot(float X, float BaseY, float Size, float Scale, float Top);
+
     public static SKImage PaintSky(HighwayTheme t, int w, int h, float horizonY)
     {
         using var surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
@@ -163,122 +173,143 @@ internal static class HighwayPainter
         return surface.Snapshot();
     }
 
-    /// <summary>Distant silhouettes in a strip <paramref name="w"/> wide that tiles seamlessly.</summary>
-    public static SKImage PaintFar(HighwayTheme t, int w, float top, float baseY, float bottom, float scale)
+    /// <summary>Distant silhouettes in a strip that tiles seamlessly.</summary>
+    public static SKImage PaintFar(HighwayTheme t, in Strip strip)
     {
-        int stripH = Math.Max(1, (int)MathF.Ceiling(bottom - top));
-        using var surface = SKSurface.Create(new SKImageInfo(w, stripH, SKColorType.Bgra8888, SKAlphaType.Premul));
+        int stripH = Math.Max(1, (int)MathF.Ceiling(strip.Bottom - strip.Top));
+        using var surface = SKSurface.Create(new SKImageInfo(strip.Width, stripH, SKColorType.Bgra8888, SKAlphaType.Premul));
         var c = surface.Canvas;
         c.Clear(SKColors.Transparent);
-        c.Translate(0, -top);
+        c.Translate(0, -strip.Top);
         using var paint = new SKPaint { IsAntialias = true, Color = t.FarColor };
         using var path = new SKPath();
-        float H = baseY - top;
+        var brush = new Brush(c, paint, path, t);
         var rng = new Random(17);
 
         switch (t.Far)
         {
-            case FarKind.Mountains or FarKind.SnowMountains or FarKind.Hills:
-            {
-                bool hills = t.Far == FarKind.Hills;
-                // Back ridge (second tone), then front ridge. Integer frequencies over the width → seamless wrap.
-                for (int layer = 0; layer < 2; layer++)
-                {
-                    float a = (float)rng.NextDouble() * 6, b = (float)rng.NextDouble() * 6, d = (float)rng.NextDouble() * 6;
-                    float amp = layer == 0 ? 1f : 0.75f;
-                    path.Reset();
-                    path.MoveTo(0, bottom);
-                    for (float x = 0; x <= w; x += 4)
-                    {
-                        float u = x / w * MathF.Tau;
-                        float v = hills
-                            ? 0.45f + 0.25f * MathF.Sin(u * 2 + a) + 0.12f * MathF.Sin(u * 5 + b)
-                            : 0.5f + 0.25f * MathF.Sin(u * 2 + a) + 0.15f * MathF.Sin(u * 5 + b) + 0.07f * MathF.Sin(u * 13 + d);
-                        path.LineTo(x, baseY - H * amp * Math.Clamp(v, 0.05f, 1f));
-                    }
-                    path.LineTo(w, bottom);
-                    path.Close();
-                    paint.Color = layer == 0 ? t.FarColor2 : t.FarColor;
-                    if (t.Far == FarKind.SnowMountains) paint.Color = layer == 0 ? ColorUtil.Mix(t.FarColor, SKColors.White, 0.2f) : t.FarColor;
-                    c.DrawPath(path, paint);
-
-                    if (t.Far == FarKind.SnowMountains)
-                    {
-                        // Snow caps: the ridge, clipped to the upper part.
-                        c.Save();
-                        c.ClipPath(path, antialias: true);
-                        paint.Color = t.FarColor2.WithAlpha((byte)(layer == 0 ? 170 : 235));
-                        c.DrawRect(0, top, w, H * (layer == 0 ? 0.42f : 0.34f), paint);
-                        c.Restore();
-                    }
-                }
-                break;
-            }
-            case FarKind.Mesas:
-            {
-                float x = -40 * scale;
-                while (x < w)
-                {
-                    float mw = (90 + 220 * (float)rng.NextDouble()) * scale;
-                    float mh = H * (0.35f + 0.6f * (float)rng.NextDouble());
-                    var tone = rng.Next(2) == 0 ? t.FarColor : t.FarColor2;
-                    foreach (float ox in new[] { 0f, -w, w })
-                    {
-                        path.Reset();
-                        float l = x + ox, slope = mh * 0.35f;
-                        path.MoveTo(l, bottom);
-                        path.LineTo(l + slope, baseY - mh);
-                        path.LineTo(l + mw - slope, baseY - mh);
-                        path.LineTo(l + mw, bottom);
-                        path.Close();
-                        paint.Color = tone;
-                        c.DrawPath(path, paint);
-                    }
-                    x += mw * (0.6f + 0.9f * (float)rng.NextDouble());
-                }
-                paint.Color = t.FarColor;
-                c.DrawRect(0, baseY - 2, w, bottom - baseY + 2, paint);
-                break;
-            }
-            case FarKind.Skyline:
-            {
-                float x = 0;
-                var windowPaint = new SKPaint { IsAntialias = false };
-                while (x < w)
-                {
-                    float bw = (34 + 70 * (float)rng.NextDouble()) * scale;
-                    float bh = H * (0.25f + 0.75f * (float)rng.NextDouble());
-                    int seed = rng.Next();
-                    foreach (float ox in new[] { 0f, -w, w })
-                    {
-                        float l = x + ox;
-                        if (l > w || l + bw < 0) continue;
-                        paint.Color = t.FarColor;
-                        c.DrawRect(l, baseY - bh, bw, bottom - (baseY - bh), paint);
-                        // Lit windows in the palette's middle colour
-                        var wr = new Random(seed);
-                        float cell = 7f * scale;
-                        for (float wy = baseY - bh + cell; wy < baseY - cell; wy += cell * 1.6f)
-                            for (float wx = l + cell * 0.6f; wx < l + bw - cell; wx += cell * 1.4f)
-                                if (wr.NextDouble() < 0.33)
-                                {
-                                    windowPaint.Color = t.FarColor2.WithAlpha((byte)(90 + wr.Next(120)));
-                                    c.DrawRect(wx, wy, cell * 0.6f, cell * 0.7f, windowPaint);
-                                }
-                    }
-                    x += bw + (2 + 10 * (float)rng.NextDouble()) * scale;
-                }
-                windowPaint.Dispose();
-                break;
-            }
+            case FarKind.Mountains or FarKind.SnowMountains or FarKind.Hills: PaintRidges(brush, strip, rng); break;
+            case FarKind.Mesas: PaintMesas(brush, strip, rng); break;
+            case FarKind.Skyline: PaintSkyline(brush, strip, rng); break;
         }
         return surface.Snapshot();
     }
 
-    /// <summary>Roadside props standing on <paramref name="baseY"/>, in a seamlessly tiling strip. Also returns
-    /// the positions of lights (lamp heads, lit windows) in strip coordinates so they can glow each frame.</summary>
-    public static SKImage PaintNear(HighwayTheme t, int w, float top, float baseY, float bottom, float propH, float scale, List<SKPoint> lights)
+    /// <summary>Back ridge (second tone), then front ridge.</summary>
+    private static void PaintRidges(in Brush brush, in Strip strip, Random rng)
     {
+        var (c, paint, path, t) = brush;
+        var (w, top, baseY, bottom, _) = strip;
+        float H = baseY - top;
+        for (int layer = 0; layer < 2; layer++)
+        {
+            bool back = layer == 0;
+            float a = (float)rng.NextDouble() * 6, b = (float)rng.NextDouble() * 6, d = (float)rng.NextDouble() * 6;
+            float amp = back ? 1f : 0.75f;
+            path.Reset();
+            path.MoveTo(0, bottom);
+            for (float x = 0; x <= w; x += 4)
+            {
+                // Integer frequencies over the width → seamless wrap.
+                float u = x / w * MathF.Tau;
+                float v = t.Far == FarKind.Hills
+                    ? 0.45f + 0.25f * MathF.Sin(u * 2 + a) + 0.12f * MathF.Sin(u * 5 + b)
+                    : 0.5f + 0.25f * MathF.Sin(u * 2 + a) + 0.15f * MathF.Sin(u * 5 + b) + 0.07f * MathF.Sin(u * 13 + d);
+                path.LineTo(x, baseY - H * amp * Math.Clamp(v, 0.05f, 1f));
+            }
+            path.LineTo(w, bottom);
+            path.Close();
+            paint.Color = back ? BackRidgeColor(t) : t.FarColor;
+            c.DrawPath(path, paint);
+            if (t.Far == FarKind.SnowMountains) PaintSnowCaps(brush, strip, back);
+        }
+    }
+
+    private static SKColor BackRidgeColor(HighwayTheme t) =>
+        t.Far == FarKind.SnowMountains ? ColorUtil.Mix(t.FarColor, SKColors.White, 0.2f) : t.FarColor2;
+
+    /// <summary>Snow caps: the ridge in the brush's path, clipped to the upper part.</summary>
+    private static void PaintSnowCaps(in Brush brush, in Strip strip, bool back)
+    {
+        var (c, paint, path, t) = brush;
+        float H = strip.BaseY - strip.Top;
+        c.Save();
+        c.ClipPath(path, antialias: true);
+        paint.Color = t.FarColor2.WithAlpha((byte)(back ? 170 : 235));
+        c.DrawRect(0, strip.Top, strip.Width, H * (back ? 0.42f : 0.34f), paint);
+        c.Restore();
+    }
+
+    private static void PaintMesas(in Brush brush, in Strip strip, Random rng)
+    {
+        var (c, paint, path, t) = brush;
+        var (w, top, baseY, bottom, scale) = strip;
+        float H = baseY - top;
+        float x = -40 * scale;
+        while (x < w)
+        {
+            float mw = (90 + 220 * (float)rng.NextDouble()) * scale;
+            float mh = H * (0.35f + 0.6f * (float)rng.NextDouble());
+            var tone = rng.Next(2) == 0 ? t.FarColor : t.FarColor2;
+            foreach (float ox in new[] { 0f, -w, w })
+            {
+                path.Reset();
+                float l = x + ox, slope = mh * 0.35f;
+                path.MoveTo(l, bottom);
+                path.LineTo(l + slope, baseY - mh);
+                path.LineTo(l + mw - slope, baseY - mh);
+                path.LineTo(l + mw, bottom);
+                path.Close();
+                paint.Color = tone;
+                c.DrawPath(path, paint);
+            }
+            x += mw * (0.6f + 0.9f * (float)rng.NextDouble());
+        }
+        paint.Color = t.FarColor;
+        c.DrawRect(0, baseY - 2, w, bottom - baseY + 2, paint);
+    }
+
+    private static void PaintSkyline(in Brush brush, in Strip strip, Random rng)
+    {
+        var (c, paint, _, t) = brush;
+        var (w, top, baseY, bottom, scale) = strip;
+        float H = baseY - top;
+        float x = 0;
+        using var windowPaint = new SKPaint { IsAntialias = false };
+        while (x < w)
+        {
+            float bw = (34 + 70 * (float)rng.NextDouble()) * scale;
+            float bh = H * (0.25f + 0.75f * (float)rng.NextDouble());
+            int seed = rng.Next();
+            foreach (float ox in new[] { 0f, -w, w })
+            {
+                float l = x + ox;
+                if (l > w || l + bw < 0) continue;
+                paint.Color = t.FarColor;
+                c.DrawRect(l, baseY - bh, bw, bottom - (baseY - bh), paint);
+                PaintWindows(brush with { Paint = windowPaint }, new SKRect(l, baseY - bh, l + bw, baseY), 7f * scale, new Random(seed));
+            }
+            x += bw + (2 + 10 * (float)rng.NextDouble()) * scale;
+        }
+    }
+
+    /// <summary>Lit windows in the palette's middle colour.</summary>
+    private static void PaintWindows(in Brush brush, SKRect building, float cell, Random rng)
+    {
+        for (float wy = building.Top + cell; wy < building.Bottom - cell; wy += cell * 1.6f)
+            for (float wx = building.Left + cell * 0.6f; wx < building.Right - cell; wx += cell * 1.4f)
+                if (rng.NextDouble() < 0.33)
+                {
+                    brush.Paint.Color = brush.Theme.FarColor2.WithAlpha((byte)(90 + rng.Next(120)));
+                    brush.Canvas.DrawRect(wx, wy, cell * 0.6f, cell * 0.7f, brush.Paint);
+                }
+    }
+
+    /// <summary>Roadside props up to <paramref name="propH"/> or so tall, in a seamlessly tiling strip. Also returns
+    /// the positions of lights (lamp heads, lit windows) in strip coordinates so they can glow each frame.</summary>
+    public static SKImage PaintNear(HighwayTheme t, in Strip strip, float propH, List<SKPoint> lights)
+    {
+        var (w, top, baseY, bottom, scale) = strip;
         int stripH = Math.Max(1, (int)MathF.Ceiling(bottom - top));
         using var surface = SKSurface.Create(new SKImageInfo(w, stripH, SKColorType.Bgra8888, SKAlphaType.Premul));
         var c = surface.Canvas;
@@ -286,6 +317,7 @@ internal static class HighwayPainter
         c.Translate(0, -top);
         using var paint = new SKPaint { IsAntialias = true };
         using var path = new SKPath();
+        var brush = new Brush(c, paint, path, t);
         var rng = new Random(29);
 
         // Ground the props stand on.
@@ -305,7 +337,7 @@ internal static class HighwayPainter
             {
                 float px = x + ox;
                 if (px < -size * 1.5f || px > w + size * 1.5f) continue;
-                DrawProp(c, paint, path, t, kind, px, baseY, size, scale, new Random(seed), ox == 0 ? lights : null, top);
+                DrawProp(brush, kind, new PropSpot(px, baseY, size, scale, top), new Random(seed), ox == 0 ? lights : null);
             }
             x += (gapMin + (gapMax - gapMin) * (float)rng.NextDouble()) * scale;
             index++;
@@ -313,9 +345,10 @@ internal static class HighwayPainter
         return surface.Snapshot();
     }
 
-    private static void DrawProp(SKCanvas c, SKPaint paint, SKPath path, HighwayTheme t, NearKind kind, float x, float baseY,
-                                 float s, float scale, Random rng, List<SKPoint>? lights, float top)
+    private static void DrawProp(in Brush brush, NearKind kind, in PropSpot spot, Random rng, List<SKPoint>? lights)
     {
+        var (c, paint, path, t) = brush;
+        var (x, baseY, s, scale, top) = spot;
         paint.Style = SKPaintStyle.Fill;
         paint.Color = t.NearColor;
         switch (kind)

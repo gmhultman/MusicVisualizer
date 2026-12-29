@@ -48,19 +48,29 @@ internal sealed class RainWeather
         bool ambient = _sinceStrike > 60f && Intensity > 0.6f;
         if ((strike || ambient) && _cooldown <= 0) Strike(rng);
 
-        // Flash: up in 40 ms, dip, a second flicker at 160 ms, then a slow fade.
-        if (_flashT >= 0)
-        {
-            _flashT += dt;
-            float t = _flashT;
-            Flash = t < 0.04f ? t / 0.04f
-                : t < 0.09f ? 1f - 0.7f * (t - 0.04f) / 0.05f
-                : t < 0.16f ? 0.3f + 0.6f * (t - 0.09f) / 0.07f
-                : 0.9f * MathF.Exp(-(t - 0.16f) / 0.35f);
-            if (t > 0.16f && Flash < 0.005f) { Flash = 0; _flashT = -1; }
-        }
+        UpdateFlash(dt);
+        UpdateThunder(dt);
+    }
 
-        // Thunder follows the flash after a short delay.
+    /// <summary>Flash: up in 40 ms, dip, a second flicker at 160 ms, then a slow fade.</summary>
+    private void UpdateFlash(float dt)
+    {
+        if (_flashT < 0) return;
+        _flashT += dt;
+        float t = _flashT;
+        Flash = t switch
+        {
+            < 0.04f => t / 0.04f,
+            < 0.09f => 1f - 0.7f * (t - 0.04f) / 0.05f,
+            < 0.16f => 0.3f + 0.6f * (t - 0.09f) / 0.07f,
+            _ => 0.9f * MathF.Exp(-(t - 0.16f) / 0.35f),
+        };
+        if (t > 0.16f && Flash < 0.005f) { Flash = 0; _flashT = -1; }
+    }
+
+    /// <summary>Thunder follows the flash after a short delay.</summary>
+    private void UpdateThunder(float dt)
+    {
         ThunderJolt = false;
         if (_thunderIn >= 0)
         {

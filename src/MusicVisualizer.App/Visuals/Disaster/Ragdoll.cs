@@ -69,7 +69,7 @@ internal sealed class Ragdoll
     private float _stagger;
 
     // States
-    private float _downTimer, _downTime, _getUpT;
+    private float _downTimer, _getUpT;
     private bool _tidyActive, _returning;
     private float _tidyTarget, _sweepTime;
     private bool _holdingBroom;
@@ -87,7 +87,7 @@ internal sealed class Ragdoll
         StandPose(_poseA, homeX, 0f);
         for (int i = 0; i < JointCount; i++)
         {
-            float r = i == JHead ? HeadRadius : i is JFootL or JFootR ? FootRadius : JointRadius;
+            float r = i switch { JHead => HeadRadius, JFootL or JFootR => FootRadius, _ => JointRadius };
             var p = world.AddParticle(_poseA[i], i == JHead ? 0.8f : 1f, r);
             p.Mask = CollisionMask.Bounds | CollisionMask.Props;
             p.Friction = i is JFootL or JFootR ? 0.8f : 0.5f;
@@ -111,9 +111,6 @@ internal sealed class Ragdoll
 
     /// <summary>Which way the figure faces (+1 right, -1 left).</summary>
     public float Facing => _facing;
-
-    /// <summary>Pelvis position (roughly the figure's centre).</summary>
-    public Vector2 Position => _p[JPelvis].Pos;
 
     // ------------------------------------------------------------------ public actions
 
@@ -186,7 +183,6 @@ internal sealed class Ragdoll
         {
             case DancerState.Down:
                 _strength = 0f;
-                _downTime += dt;
                 _downTimer -= dt;
                 if (_downTimer <= 0f && (BodySpeed() < 1.2f || _downTimer < -1.5f)) BeginGetUp();
                 break;
@@ -203,7 +199,7 @@ internal sealed class Ragdoll
 
             default:
                 _stagger = MathF.Max(0f, _stagger - dt);
-                BuildDance(frame, dt);
+                BuildDance(dt);
                 break;
         }
 
@@ -285,7 +281,6 @@ internal sealed class Ragdoll
         State = DancerState.Down;
         _strength = 0f;
         _downTimer = MathF.Max(0.6f, seconds);
-        _downTime = 0f;
         _sinceKnock = 0f;
         _holdingBroom = false;
     }
@@ -417,7 +412,7 @@ internal sealed class Ragdoll
         HandR = new Vector2(0.24f, 0.54f),
     };
 
-    private void BuildDance(AudioFrame frame, float dt)
+    private void BuildDance(float dt)
     {
         // Wander a little around home; walk properly if far away (after a fall or tidying).
         float desired = _returning ? HomeX : HomeX + 0.35f * MathF.Sin(_time * 0.19f) + 0.12f * MathF.Sin(_time * 0.47f);
@@ -807,67 +802,81 @@ internal sealed class Ragdoll
         bool falling = State == DancerState.Down && _sinceKnock < 0.9f;
         if (Dizzy && !falling)
         {
-            // Spiral-ish dizzy eyes and a wobbly mouth.
-            for (int side = -1; side <= 1; side += 2)
-            {
-                float ex = side * 0.045f, ey = -0.025f;
-                _path.Reset();
-                for (int k = 0; k <= 14; k++)
-                {
-                    float a = time * 9f * side + k * 0.55f;
-                    float rr = 0.004f + k * 0.0021f;
-                    var pt = new SKPoint(ex + MathF.Cos(a) * rr, ey + MathF.Sin(a) * rr);
-                    if (k == 0) _path.MoveTo(pt); else _path.LineTo(pt);
-                }
-                _stroke.StrokeWidth = 0.011f;
-                canvas.DrawPath(_path, _stroke);
-            }
-            _path.Reset();
-            _path.MoveTo(-0.05f, 0.05f);
-            _path.QuadTo(-0.025f, 0.025f, 0f, 0.05f);
-            _path.QuadTo(0.025f, 0.075f, 0.05f, 0.05f);
-            _stroke.StrokeWidth = 0.014f;
-            canvas.DrawPath(_path, _stroke);
+            DrawDizzyFace(canvas, time);
         }
         else
         {
-            // Eyes (blink every few seconds)
-            bool blink = (time % 3.7f) < 0.12f;
-            for (int side = -1; side <= 1; side += 2)
-            {
-                if (blink) canvas.DrawLine(side * 0.045f - 0.014f, -0.025f, side * 0.045f + 0.014f, -0.025f, _stroke);
-                else canvas.DrawOval(side * 0.045f, -0.025f, falling ? 0.019f : 0.014f, falling ? 0.021f : 0.019f, _fill);
-            }
-            if (falling)
-            {
-                // "O" mouth
-                _stroke.StrokeWidth = 0.015f;
-                canvas.DrawOval(0f, 0.058f, 0.024f, 0.032f, _stroke);
-            }
-            else if (State == DancerState.Tidying)
-            {
-                _stroke.StrokeWidth = 0.014f;
-                canvas.DrawLine(-0.03f, 0.055f, 0.03f, 0.05f, _stroke); // unimpressed
-            }
-            else if (_energy > 0.6f && _music > 0.4f)
-            {
-                // Big open grin
-                _path.Reset();
-                _path.MoveTo(-0.055f, 0.035f);
-                _path.QuadTo(0f, 0.115f, 0.055f, 0.035f);
-                _path.Close();
-                canvas.DrawPath(_path, _fill);
-            }
-            else
-            {
-                _path.Reset();
-                _path.MoveTo(-0.048f, 0.04f);
-                _path.QuadTo(0f, 0.085f, 0.048f, 0.04f);
-                _stroke.StrokeWidth = 0.015f;
-                canvas.DrawPath(_path, _stroke);
-            }
+            DrawEyes(canvas, falling, time);
+            DrawMouth(canvas, falling);
         }
         canvas.Restore();
+    }
+
+    /// <summary>Spiral-ish dizzy eyes and a wobbly mouth.</summary>
+    private void DrawDizzyFace(SKCanvas canvas, float time)
+    {
+        for (int side = -1; side <= 1; side += 2)
+        {
+            float ex = side * 0.045f, ey = -0.025f;
+            _path.Reset();
+            for (int k = 0; k <= 14; k++)
+            {
+                float a = time * 9f * side + k * 0.55f;
+                float rr = 0.004f + k * 0.0021f;
+                var pt = new SKPoint(ex + MathF.Cos(a) * rr, ey + MathF.Sin(a) * rr);
+                if (k == 0) _path.MoveTo(pt); else _path.LineTo(pt);
+            }
+            _stroke.StrokeWidth = 0.011f;
+            canvas.DrawPath(_path, _stroke);
+        }
+        _path.Reset();
+        _path.MoveTo(-0.05f, 0.05f);
+        _path.QuadTo(-0.025f, 0.025f, 0f, 0.05f);
+        _path.QuadTo(0.025f, 0.075f, 0.05f, 0.05f);
+        _stroke.StrokeWidth = 0.014f;
+        canvas.DrawPath(_path, _stroke);
+    }
+
+    private void DrawEyes(SKCanvas canvas, bool falling, float time)
+    {
+        bool blink = (time % 3.7f) < 0.12f; // every few seconds
+        for (int side = -1; side <= 1; side += 2)
+        {
+            if (blink) canvas.DrawLine(side * 0.045f - 0.014f, -0.025f, side * 0.045f + 0.014f, -0.025f, _stroke);
+            else canvas.DrawOval(side * 0.045f, -0.025f, falling ? 0.019f : 0.014f, falling ? 0.021f : 0.019f, _fill);
+        }
+    }
+
+    private void DrawMouth(SKCanvas canvas, bool falling)
+    {
+        if (falling)
+        {
+            // "O" mouth
+            _stroke.StrokeWidth = 0.015f;
+            canvas.DrawOval(0f, 0.058f, 0.024f, 0.032f, _stroke);
+        }
+        else if (State == DancerState.Tidying)
+        {
+            _stroke.StrokeWidth = 0.014f;
+            canvas.DrawLine(-0.03f, 0.055f, 0.03f, 0.05f, _stroke); // unimpressed
+        }
+        else if (_energy > 0.6f && _music > 0.4f)
+        {
+            // Big open grin
+            _path.Reset();
+            _path.MoveTo(-0.055f, 0.035f);
+            _path.QuadTo(0f, 0.115f, 0.055f, 0.035f);
+            _path.Close();
+            canvas.DrawPath(_path, _fill);
+        }
+        else
+        {
+            _path.Reset();
+            _path.MoveTo(-0.048f, 0.04f);
+            _path.QuadTo(0f, 0.085f, 0.048f, 0.04f);
+            _stroke.StrokeWidth = 0.015f;
+            canvas.DrawPath(_path, _stroke);
+        }
     }
 
     private void DrawBroom(SKCanvas canvas)

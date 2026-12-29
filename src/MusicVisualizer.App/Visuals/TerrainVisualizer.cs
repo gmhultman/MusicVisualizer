@@ -13,6 +13,7 @@ public sealed class TerrainVisualizer : IVisualizer
     private const float PushInterval = 1f / 40f;
     private const float ZNear = 1.6f;
     private const float RowDepth = 0.22f;
+    private const float ZFar = ZNear + Rows * RowDepth;
     private const float CameraHeight = 1.0f;
     private const float MountainHeight = 1.25f;
     private const int GridEvery = 8;          // a "road" grid line every N columns
@@ -37,8 +38,7 @@ public sealed class TerrainVisualizer : IVisualizer
     public void Render(in RenderContext ctx)
     {
         var frame = ctx.Frame;
-        var canvas = ctx.Canvas;
-        float w = ctx.Width, h = ctx.Height, cx = w / 2;
+        float w = ctx.Width, h = ctx.Height;
 
         // Scroll: push a fresh ridge at a fixed rate; frac smooths the motion between pushes.
         _accumulator += ctx.Dt;
@@ -53,11 +53,19 @@ public sealed class TerrainVisualizer : IVisualizer
         float bottom = h * 0.98f;
         float focal = (bottom - horizon) * ZNear / CameraHeight;
         float halfWidth = w * 0.58f * ZNear / focal; // nearest ridge spans just past the screen edges
-        float farZ = ZNear + Rows * RowDepth;
 
         if (!ctx.Overlay) DrawSkyAndSun(ctx, horizon);
 
-        // Project every vertex once.
+        ProjectRows(w / 2, horizon, focal, halfWidth, frac);
+
+        // Painter's algorithm: far to near, each ridge's fill hides what's behind it.
+        for (int k = Rows - 1; k >= 0; k--)
+            DrawRidge(ctx, k, ZNear + (k + frac) * RowDepth, horizon, focal);
+    }
+
+    /// <summary>Projects every vertex once.</summary>
+    private void ProjectRows(float cx, float horizon, float focal, float halfWidth, float frac)
+    {
         for (int k = 0; k < Rows; k++)
         {
             var row = _rows[(_head + k) % Rows];
@@ -71,66 +79,66 @@ public sealed class TerrainVisualizer : IVisualizer
                 pts[c] = new SKPoint(cx + x * s, horizon + (CameraHeight - y) * s);
             }
         }
+    }
 
+    /// <summary>Draws row <paramref name="k"/> (0 = nearest), at depth <paramref name="z"/>.</summary>
+    private void DrawRidge(in RenderContext ctx, int k, float z, float horizon, float focal)
+    {
+        float d = (z - ZNear) / (ZFar - ZNear);              // 0 near .. 1 far
+        float fade = MathF.Pow(1f - d, 1.1f);
+        if (fade <= 0.01f) return;
+        var canvas = ctx.Canvas;
         float lineW = 1.4f * ctx.Scale;
-        // Glow for the nearest ridges goes in the low-res layer underneath (see RenderContext.GlowCanvas).
-        SKCanvas? glowCanvas = ctx.GlowCanvas;
+        var pts = _proj[k];
+        var color = ctx.Palette.Sample(1f - d * 0.85f);
 
-        // Painter's algorithm: far to near, each ridge's fill hides what's behind it.
-        for (int k = Rows - 1; k >= 0; k--)
+        // Grid lines running from this ridge back to the one behind it.
+        if (k < Rows - 1)
         {
-            float z = ZNear + (k + frac) * RowDepth;
-            float d = (z - ZNear) / (farZ - ZNear);              // 0 near .. 1 far
-            float fade = MathF.Pow(1f - d, 1.1f);
-            if (fade <= 0.01f) continue;
-            var pts = _proj[k];
-            var color = ctx.Palette.Sample(1f - d * 0.85f);
-
-            // Grid lines running from this ridge back to the one behind it.
-            if (k < Rows - 1)
-            {
-                var behind = _proj[k + 1];
-                _grid.Color = color.WithAlpha((byte)(110 * fade));
-                _grid.StrokeWidth = d > 0.3f ? 0 : lineW * 0.8f;
-                for (int c = GridEvery / 2; c < Cols; c += GridEvery)
-                    canvas.DrawLine(behind[c], pts[c], _grid);
-            }
-
-            _path.Reset();
-            _path.MoveTo(pts[0]);
-            for (int c = 1; c < Cols; c++) _path.LineTo(pts[c]);
-
-            if (!ctx.Overlay)
-            {
-                // Close the ridge down to the ground at this depth and fill it to occlude farther ridges.
-                // Nothing behind this ridge reaches below the ground line of the ridge directly behind it,
-                // so clip the fill there — it saves filling most of the screen 56 times over.
-                float groundY = horizon + CameraHeight * focal / z + 2f;
-                float behindGroundY = horizon + CameraHeight * focal / (z + RowDepth) + 2f;
-                _path.LineTo(pts[Cols - 1].X, groundY);
-                _path.LineTo(pts[0].X, groundY);
-                _path.Close();
-                canvas.Save();
-                canvas.ClipRect(new SKRect(0, 0, w, behindGroundY + lineW * 2));
-                canvas.DrawPath(_path, _fill);
-                canvas.Restore();
-                // Re-trace just the ridge for the stroke.
-                _path.Reset();
-                _path.MoveTo(pts[0]);
-                for (int c = 1; c < Cols; c++) _path.LineTo(pts[c]);
-            }
-
-            if (glowCanvas != null && k < 14)
-            {
-                _lineGlow.Color = color.WithAlpha((byte)(150 * fade));
-                _lineGlow.StrokeWidth = lineW * 2.5f;
-                glowCanvas.DrawPath(_path, _lineGlow);
-            }
-            _line.Color = color.WithAlpha((byte)(255 * fade));
-            // Distant ridges use hairlines (StrokeWidth 0): visually the same at that size and far cheaper.
-            _line.StrokeWidth = d > 0.3f ? 0 : lineW * (0.6f + 0.8f * (1f - d));
-            canvas.DrawPath(_path, _line);
+            var behind = _proj[k + 1];
+            _grid.Color = color.WithAlpha((byte)(110 * fade));
+            _grid.StrokeWidth = d > 0.3f ? 0 : lineW * 0.8f;
+            for (int c = GridEvery / 2; c < Cols; c += GridEvery)
+                canvas.DrawLine(behind[c], pts[c], _grid);
         }
+
+        TraceRidge(pts);
+        if (!ctx.Overlay)
+        {
+            // Close the ridge down to the ground at this depth and fill it to occlude farther ridges.
+            // Nothing behind this ridge reaches below the ground line of the ridge directly behind it,
+            // so clip the fill there — it saves filling most of the screen 56 times over.
+            float groundY = horizon + CameraHeight * focal / z + 2f;
+            float behindGroundY = horizon + CameraHeight * focal / (z + RowDepth) + 2f;
+            _path.LineTo(pts[Cols - 1].X, groundY);
+            _path.LineTo(pts[0].X, groundY);
+            _path.Close();
+            canvas.Save();
+            canvas.ClipRect(new SKRect(0, 0, ctx.Width, behindGroundY + lineW * 2));
+            canvas.DrawPath(_path, _fill);
+            canvas.Restore();
+            TraceRidge(pts); // just the ridge again, for the stroke
+        }
+
+        // Glow for the nearest ridges goes in the low-res layer underneath (see RenderContext.GlowCanvas).
+        if (ctx.GlowCanvas is { } glowCanvas && k < 14)
+        {
+            _lineGlow.Color = color.WithAlpha((byte)(150 * fade));
+            _lineGlow.StrokeWidth = lineW * 2.5f;
+            glowCanvas.DrawPath(_path, _lineGlow);
+        }
+        _line.Color = color.WithAlpha((byte)(255 * fade));
+        // Distant ridges use hairlines (StrokeWidth 0): visually the same at that size and far cheaper.
+        _line.StrokeWidth = d > 0.3f ? 0 : lineW * (0.6f + 0.8f * (1f - d));
+        canvas.DrawPath(_path, _line);
+    }
+
+    /// <summary>Makes <see cref="_path"/> the open line along a ridge.</summary>
+    private void TraceRidge(SKPoint[] pts)
+    {
+        _path.Reset();
+        _path.MoveTo(pts[0]);
+        for (int c = 1; c < Cols; c++) _path.LineTo(pts[c]);
     }
 
     private void PushRow(float[] bands)

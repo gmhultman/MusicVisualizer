@@ -150,20 +150,28 @@ internal readonly record struct FishColors(SKColor Body, SKColor Belly, SKColor 
     }
 }
 
+/// <summary>Where a fish is and how it's bent this frame.</summary>
+/// <param name="Angle">Heading in radians (0 = right). Fish heading left are mirrored so they stay upright.</param>
+/// <param name="Tail">Tail swing in radians.</param>
+internal readonly record struct FishPose(float X, float Y, float Angle, float Len, float Tail);
+
+/// <summary>The paints fish are drawn with.</summary>
+/// <param name="Rim">Width of the thin dark rim in pixels, 0 for none.</param>
+internal readonly record struct FishPaints(SKPaint Fill, SKPaint Outline, float Rim);
+
 internal static class FishPainter
 {
     private static readonly SKColor Pupil = new(0x08, 0x0A, 0x14);
 
-    /// <param name="angle">Heading in radians (0 = right). Fish heading left are mirrored so they stay upright.</param>
-    /// <param name="tail">Tail swing in radians.</param>
     /// <param name="detail">False for tiny fish: skips stripes, fins and eye highlight.</param>
-    public static void Draw(SKCanvas c, FishShape f, float x, float y, float angle, float len, float tail,
-                            in FishColors col, SKPaint fill, SKPaint outline, bool detail, float outlineDip)
+    public static void Draw(SKCanvas c, FishShape f, in FishPose pose, in FishColors col, in FishPaints paints, bool detail)
     {
+        var fill = paints.Fill;
+        float len = pose.Len;
         c.Save();
-        c.Translate(x, y);
-        c.RotateRadians(angle);
-        bool flip = MathF.Cos(angle) < 0;
+        c.Translate(pose.X, pose.Y);
+        c.RotateRadians(pose.Angle);
+        bool flip = MathF.Cos(pose.Angle) < 0;
         c.Scale(len, flip ? -len : len);
 
         fill.Color = col.Fin;
@@ -171,15 +179,16 @@ internal static class FishPainter
 
         c.Save();
         c.Translate(f.TailPivot, 0);
-        c.RotateRadians(tail);
+        c.RotateRadians(pose.Tail);
         c.Translate(-f.TailPivot, 0);
         c.DrawPath(f.Tail, fill);
         c.Restore();
 
-        if (outlineDip > 0)
+        if (paints.Rim > 0)
         {
             // Thin dark rim keeps fish readable on busy desktops (overlay mode).
-            outline.StrokeWidth = outlineDip / len;
+            var outline = paints.Outline;
+            outline.StrokeWidth = paints.Rim / len;
             outline.Color = col.Outline;
             c.DrawPath(f.Body, outline);
         }

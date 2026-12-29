@@ -22,7 +22,7 @@ internal sealed class Particle
 {
     public Vector2 Pos;
     public Vector2 Prev;
-    public float InvMass = 1f;          // 0 = pinned / immovable
+    public float InvMass;               // 0 = pinned / immovable
     public float Radius;                // > 0 makes it a ball for collisions (e.g. a ragdoll's head)
     public float Friction = 0.5f;       // 0 = ice, 1 = sticky (tangential velocity removed on contact)
     public float Bounce = 0.1f;         // restitution against the room bounds
@@ -48,13 +48,6 @@ internal sealed class Particle
         if (!Pinned) Prev -= dv * dt;
     }
 
-    /// <summary>Moves the particle without giving it velocity.</summary>
-    public void Teleport(Vector2 pos)
-    {
-        Prev += pos - Pos;
-        Pos = pos;
-    }
-
     /// <summary>Moves the particle and stops it.</summary>
     public void Place(Vector2 pos) => Pos = Prev = pos;
 }
@@ -63,7 +56,7 @@ internal sealed class Stick
 {
     public Particle A, B;
     public float Length;
-    public float Stiffness = 1f;        // 0..1 per iteration; < 1 = springy (muscles, ropes)
+    public float Stiffness;             // 0..1 per iteration; < 1 = springy (muscles, ropes)
     public float BreakStretch;          // break when stretched beyond Length*(1+BreakStretch); 0 = never
     public bool Broken;
     public bool MaxOnly;                // rope/chain: only resists stretching, can go slack
@@ -311,30 +304,34 @@ internal sealed class PhysicsWorld
         {
             var a = bodies[i];
             if (!a.Collidable) continue;
-
-            // Free particles (ragdoll joints) against this body.
-            var need = a.IsStatic ? CollisionMask.Static : CollisionMask.Props;
-            foreach (var p in Particles)
-            {
-                if (p.Owner != null || p.Pinned || (p.Mask & need) == 0) continue;
-                CollideParticleBody(p, a);
-            }
-
-            for (int j = i + 1; j < bodies.Count; j++)
-            {
-                var b = bodies[j];
-                if (!b.Collidable || (a.IsStatic && b.IsStatic)) continue;
-                if (!BoundsOverlap(a, b)) continue;
-                if (a.Kind == BodyKind.Circle && b.Kind == BodyKind.Circle)
-                {
-                    CollideCircles(a.Points[0], b.Points[0]);
-                    continue;
-                }
-                // Each body's corner (or ball) against the other's polygon.
-                if (b.Kind == BodyKind.Box) foreach (var p in a.Points) CollideParticleBody(p, b);
-                if (a.Kind == BodyKind.Box) foreach (var p in b.Points) CollideParticleBody(p, a);
-            }
+            CollideFreeParticles(a);
+            for (int j = i + 1; j < bodies.Count; j++) CollidePair(a, bodies[j]);
         }
+    }
+
+    /// <summary>Free particles (ragdoll joints) against a body.</summary>
+    private void CollideFreeParticles(Body body)
+    {
+        var need = body.IsStatic ? CollisionMask.Static : CollisionMask.Props;
+        foreach (var p in Particles)
+        {
+            if (p.Owner != null || p.Pinned || (p.Mask & need) == 0) continue;
+            CollideParticleBody(p, body);
+        }
+    }
+
+    private static void CollidePair(Body a, Body b)
+    {
+        if (!b.Collidable || (a.IsStatic && b.IsStatic)) return;
+        if (!BoundsOverlap(a, b)) return;
+        if (a.Kind == BodyKind.Circle && b.Kind == BodyKind.Circle)
+        {
+            CollideCircles(a.Points[0], b.Points[0]);
+            return;
+        }
+        // Each body's corner (or ball) against the other's polygon.
+        if (b.Kind == BodyKind.Box) foreach (var p in a.Points) CollideParticleBody(p, b);
+        if (a.Kind == BodyKind.Box) foreach (var p in b.Points) CollideParticleBody(p, a);
     }
 
     private static bool BoundsOverlap(Body a, Body b)

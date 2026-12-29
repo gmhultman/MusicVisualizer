@@ -1,4 +1,5 @@
 using System.IO;
+using Microsoft.AspNetCore.Http;
 using MusicVisualizer.Settings;
 using MusicVisualizer.TvStream;
 using MusicVisualizer.Visuals;
@@ -210,6 +211,26 @@ public class TvStreamTests
         byte[] avcc = [.. "avcC"u8, 1, 0x64, 0x00, 0x1f];
         Assert.Equal("avc1.64001f", Fmp4Splitter.ReadCodec([.. Box("moov", 2), .. avcc]));
         Assert.Null(Fmp4Splitter.ReadCodec(Box("moov", 2)));
+    }
+
+    [Theory]
+    [InlineData("192.168.1.20:8765", null, true)] // opening the page
+    [InlineData("192.168.1.20:8765", "http://192.168.1.20:8765", true)] // the page's own sockets
+    [InlineData("localhost:8765", "http://localhost:8765", true)]
+    [InlineData("[fe80::1]:8765", "http://[fe80::1]:8765", true)]
+    [InlineData("192.168.1.20:8765", "http://evil.example", false)] // another website
+    [InlineData("192.168.1.20:8765", "http://192.168.1.20:3000", false)] // another server on this PC
+    [InlineData("192.168.1.20:8765", "null", false)] // a sandboxed frame
+    [InlineData("evil.example:8765", "http://evil.example:8765", false)] // a website's domain pointed at this PC
+    [InlineData("", null, false)]
+    public void Only_the_tv_page_may_connect(string host, string? origin, bool allowed) =>
+        Assert.Equal(allowed, TvStreamService.IsFromTvPage(new HostString(host), origin));
+
+    [Fact]
+    public void The_tv_page_may_connect_by_this_pcs_name()
+    {
+        foreach (var host in new[] { $"{Environment.MachineName}:8765", $"{Environment.MachineName.ToLowerInvariant()}.local:8765" })
+            Assert.True(TvStreamService.IsFromTvPage(new HostString(host), $"http://{host}"));
     }
 
     [Fact]

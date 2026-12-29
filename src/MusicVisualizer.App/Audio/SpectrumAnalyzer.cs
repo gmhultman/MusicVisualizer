@@ -84,8 +84,6 @@ public sealed class SpectrumAnalyzer
 
     public AudioFrame Frame { get; }
 
-    public float BandCenterHz(int band) => _bandCenterHz[band];
-
     public int BandIndexForFrequency(float hz)
     {
         for (int b = 0; b < BandCount; b++)
@@ -100,9 +98,37 @@ public sealed class SpectrumAnalyzer
         int n = FftSize;
         if (sampleRate > 0 && sampleRate != _bandRate) LayOutBands(sampleRate);
         if (samples.Length > n) samples = samples[^n..];
-        int pad = n - samples.Length;
 
-        // Window + FFT, and RMS level while we're walking the samples.
+        double sumSq = Transform(samples);
+        float binHz = (float)sampleRate / n;
+        float bassEnergy = ReadMagnitudes(binHz);
+
+        // Bands in dB, with high-frequency tilt compensation.
+        Span<float> bandDb = stackalloc float[BandCount];
+        float maxDb = float.NegativeInfinity;
+        for (int b = 0; b < BandCount; b++)
+        {
+            float m = BandMagnitude(b, binHz);
+            float db = 20f * MathF.Log10(MathF.Max(m, 1e-9f)) + TiltDbPerOctave * MathF.Log2(_bandCenterHz[b] / 1000f);
+            bandDb[b] = db;
+            maxDb = MathF.Max(maxDb, db);
+        }
+
+        // Auto-gain: the ceiling jumps up to the loudest band, then slowly falls back.
+        _ceilingDb = maxDb > _ceilingDb ? maxDb : _ceilingDb - CeilingReleaseDbPerSec * dt;
+        _ceilingDb = MathF.Max(_ceilingDb, MinCeilingDb);
+
+        SmoothBands(bandDb, _ceilingDb - DynamicRangeDb, dt);
+        Frame.Level = Math.Clamp((float)Math.Sqrt(sumSq / n) * 2.5f, 0f, 1f);
+        DetectBeat(bassEnergy, dt);
+        return Frame;
+    }
+
+    /// <summary>Window + FFT; returns the sum of the squared samples, taken while we're walking them.</summary>
+    private double Transform(ReadOnlySpan<float> samples)
+    {
+        int n = FftSize;
+        int pad = n - samples.Length;
         double sumSq = 0;
         for (int i = 0; i < n; i++)
         {
@@ -112,10 +138,14 @@ public sealed class SpectrumAnalyzer
             _fft[i].Y = 0;
         }
         FastFourierTransform.FFT(true, _log2Size, _fft);
+        return sumSq;
+    }
 
+    /// <summary>Fills the magnitude of every FFT bin; returns the energy in the bass (for beat detection).</summary>
+    private float ReadMagnitudes(float binHz)
+    {
         // NAudio scales the forward FFT by 1/n; Hann coherent gain is 0.5 and the energy is split
         // between positive and negative frequencies — so x4 makes a full-scale sine read ~1.0.
-        float binHz = (float)sampleRate / n;
         float bassEnergy = 0;
         for (int k = 0; k < _mag.Length; k++)
         {
@@ -125,41 +155,33 @@ public sealed class SpectrumAnalyzer
             float hz = k * binHz;
             if (hz >= 30f && hz <= 150f) bassEnergy += m * m;
         }
+        return bassEnergy;
+    }
 
-        // Bands in dB, with high-frequency tilt compensation.
-        Span<float> bandDb = stackalloc float[BandCount];
-        float maxDb = float.NegativeInfinity;
-        for (int b = 0; b < BandCount; b++)
+    /// <summary>The loudest bin within a band.</summary>
+    private float BandMagnitude(int b, float binHz)
+    {
+        int kLo = (int)MathF.Ceiling(_bandLoHz[b] / binHz);
+        int kHi = Math.Min((int)MathF.Floor(_bandHiHz[b] / binHz), _mag.Length - 1);
+        if (kHi >= kLo)
         {
-            int kLo = (int)MathF.Ceiling(_bandLoHz[b] / binHz);
-            int kHi = Math.Min((int)MathF.Floor(_bandHiHz[b] / binHz), _mag.Length - 1);
-            float m;
-            if (kHi >= kLo)
-            {
-                m = 0;
-                for (int k = kLo; k <= kHi; k++) m = MathF.Max(m, _mag[k]);
-            }
-            else
-            {
-                // Band narrower than one bin (low end): interpolate at the band's centre.
-                float pos = Math.Min(_bandCenterHz[b] / binHz, _mag.Length - 1.001f);
-                int k0 = (int)pos;
-                m = _mag[k0] + (_mag[k0 + 1] - _mag[k0]) * (pos - k0);
-            }
-            float db = 20f * MathF.Log10(MathF.Max(m, 1e-9f)) + TiltDbPerOctave * MathF.Log2(_bandCenterHz[b] / 1000f);
-            bandDb[b] = db;
-            maxDb = MathF.Max(maxDb, db);
+            float m = 0;
+            for (int k = kLo; k <= kHi; k++) m = MathF.Max(m, _mag[k]);
+            return m;
         }
 
-        // Auto-gain: the ceiling jumps up to the loudest band, then slowly falls back.
-        _ceilingDb = maxDb > _ceilingDb ? maxDb : _ceilingDb - CeilingReleaseDbPerSec * dt;
-        _ceilingDb = MathF.Max(_ceilingDb, MinCeilingDb);
-        float floorDb = _ceilingDb - DynamicRangeDb;
+        // Band narrower than one bin (low end): interpolate at the band's centre.
+        float pos = Math.Min(_bandCenterHz[b] / binHz, _mag.Length - 1.001f);
+        int k0 = (int)pos;
+        return _mag[k0] + (_mag[k0 + 1] - _mag[k0]) * (pos - k0);
+    }
 
+    /// <summary>Attack/release smoothing of the bands, their peak caps, and the bass, mid and treble averages.</summary>
+    private void SmoothBands(ReadOnlySpan<float> bandDb, float floorDb, float dt)
+    {
         float attack = 1f - MathF.Exp(-dt / 0.025f);
         float release = 1f - MathF.Exp(-dt / 0.22f);
         var bands = Frame.Bands;
-        var peaks = Frame.Peaks;
         float bass = 0, mid = 0, treble = 0;
         int bassN = 0, midN = 0, trebleN = 0;
 
@@ -172,19 +194,7 @@ public sealed class SpectrumAnalyzer
             cur += (raw - cur) * (raw > cur ? attack : release);
             if (cur < 1e-4f) cur = 0;
             bands[b] = cur;
-
-            // Peak caps: hold briefly, then fall with gravity.
-            if (cur >= peaks[b])
-            {
-                peaks[b] = cur;
-                _peakVelocity[b] = 0;
-                _peakHold[b] = 0.35f;
-            }
-            else if ((_peakHold[b] -= dt) <= 0)
-            {
-                _peakVelocity[b] += 2.2f * dt;
-                peaks[b] = MathF.Max(cur, peaks[b] - _peakVelocity[b] * dt);
-            }
+            UpdatePeak(b, cur, dt);
 
             float hz = _bandCenterHz[b];
             if (hz < 250f) { bass += cur; bassN++; }
@@ -195,9 +205,28 @@ public sealed class SpectrumAnalyzer
         Frame.Bass = bassN > 0 ? bass / bassN : 0;
         Frame.Mid = midN > 0 ? mid / midN : 0;
         Frame.Treble = trebleN > 0 ? treble / trebleN : 0;
-        Frame.Level = Math.Clamp((float)Math.Sqrt(sumSq / n) * 2.5f, 0f, 1f);
+    }
 
-        // Beat detection: bass energy spiking above its rolling (~0.8 s) average.
+    /// <summary>Peak caps: hold briefly, then fall with gravity.</summary>
+    private void UpdatePeak(int b, float level, float dt)
+    {
+        var peaks = Frame.Peaks;
+        if (level >= peaks[b])
+        {
+            peaks[b] = level;
+            _peakVelocity[b] = 0;
+            _peakHold[b] = 0.35f;
+        }
+        else if ((_peakHold[b] -= dt) <= 0)
+        {
+            _peakVelocity[b] += 2.2f * dt;
+            peaks[b] = MathF.Max(level, peaks[b] - _peakVelocity[b] * dt);
+        }
+    }
+
+    /// <summary>Beat detection: bass energy spiking above its rolling (~0.8 s) average.</summary>
+    private void DetectBeat(float bassEnergy, float dt)
+    {
         _sinceBeat += dt;
         bool beat = bassEnergy > MinBeatEnergy
                     && bassEnergy > BeatThreshold * _bassAverage
@@ -215,7 +244,5 @@ public sealed class SpectrumAnalyzer
         }
         Frame.Beat = beat;
         _bassAverage += (bassEnergy - _bassAverage) * (1f - MathF.Exp(-dt / 0.8f));
-
-        return Frame;
     }
 }

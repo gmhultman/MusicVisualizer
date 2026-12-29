@@ -14,7 +14,7 @@ namespace MusicVisualizer.Visuals.Seasons;
 /// <para>Music: the frequency bands are spread across the width (mirrored, slowly drifting), so bass, mids and
 /// treble each light up their own stretch of curtain.</para>
 /// </summary>
-internal sealed class SeasonsSkyAurora
+internal sealed partial class SeasonsSkyAurora
 {
     private const int LutN = 160;
     private const float LutLo = -0.14f; // profile range: a little below the lower edge (negative) up to the top (1)
@@ -41,7 +41,9 @@ internal sealed class SeasonsSkyAurora
     // ---- full-resolution output, pinned so Skia can draw straight from it
     private const int MaxParts = 4;
     private int _fullW, _fullH, _y0, _y1;
+#pragma warning disable S1450 // must be a field: it keeps the pixels _fullPtr points at from being garbage collected
     private uint[] _full = [];
+#pragma warning restore S1450
     private IntPtr _fullPtr;
     private uint[] _low = [];                        // packed low-res rows, stride bw + 1
     private int[] _lowFirst = [], _lowLast = [];     // lit column span of each packed row
@@ -111,62 +113,75 @@ internal sealed class SeasonsSkyAurora
     /// <summary>Where each curtain's lower edge is, how tall and how bright it is, for columns [j0, j1).</summary>
     private void ColumnParams(int j0, int j1)
     {
-        var bands = _bands;
-        int nb = bands.Length, bw = _bw;
-        float t = _t, H = _skyH;
         for (int rb = 0; rb < Ribbons; rb++)
         {
-            var d = Defs[rb];
-            float p = d.Phase, wv = d.Wave;
-            int o = rb * bw;
-
-            // A slowly writhing, folded lower edge, tilted across the sky by the slant term. Worked out one column
-            // beyond each end too, for the fold brightness (neighbouring threads write the same values there).
-            float slant = 0.14f * MathF.Sin(t * 0.03f + p * 1.3f);
-            for (int j = Math.Max(0, j0 - 1), jEnd = Math.Min(bw, j1 + 1); j < jEnd; j++)
-            {
-                float xs = (j + 0.5f) / bw;
-                float ph = MathF.Tau * xs;
-                _base[o + j] = H * (d.Base + slant * (xs - 0.5f)
-                                           + 0.06f * MathF.Sin(ph * 0.9f * wv + t * 0.07f + p)
-                                           + 0.025f * MathF.Sin(ph * 2.6f * wv - t * 0.13f + p * 1.7f)
-                                           + 0.018f * MathF.Sin(ph * 4.1f * wv - t * 0.23f + p * 2.3f)
-                                           + 0.006f * MathF.Sin(ph * 15f + t * 0.6f));
-            }
-
-            for (int j = j0; j < j1; j++)
-            {
-                float xs = (j + 0.5f) / bw;
-                float ph = MathF.Tau * xs;
-                float xu = (j + 0.5f) / _unitPx;
-
-                // Music: the band for this stretch of sky, smoothed (fast attack, slow release).
-                float u = xs * 0.9f + t * 0.012f + rb * 0.31f;
-                u -= MathF.Floor(u);
-                float m = 1f - MathF.Abs(2f * u - 1f);
-                float band = 0;
-                if (nb > 0)
-                {
-                    float bi = m * 0.82f * (nb - 1);
-                    int b0 = Math.Clamp((int)bi, 0, nb - 1), b1 = Math.Min(b0 + 1, nb - 1);
-                    band = bands[b0] + (bands[b1] - bands[b0]) * (bi - b0);
-                }
-                float target = MathF.Min(1f, band * (1.1f + 0.9f * m));
-                ref float e = ref _e[o + j];
-                e += (target - e) * (target > e ? _attack : _decay);
-
-                // Fine vertical rays drifting along the curtain; brighter rays reach higher.
-                float ray = 0.5f + 0.5f * (0.4f * MathF.Sin(xu * 29f + t * 0.35f + p) + 0.3f * MathF.Sin(xu * 71f - t * 0.55f + p * 3f)
-                                         + 0.2f * MathF.Sin(xu * 163f + t * 0.9f + p) + 0.1f * MathF.Sin(xu * 337f - t * 1.4f));
-                ray = Smooth(0.3f, 0.85f, ray); // dark gaps between distinct rays
-                _height[o + j] = H * d.Height * (0.7f + 0.3f * MathF.Sin(ph * 1.7f + t * 0.1f + p)) * (0.85f + 0.4f * e) * (0.75f + 0.4f * ray);
-
-                // Patches along the ribbon that brighten and fade, with gaps between them.
-                float env = 0.25f + 0.7f * MathF.Sin(ph * 1.15f + t * 0.05f + p) + 0.35f * MathF.Sin(ph * 2.9f - t * 0.09f + p * 2f) + (rb == 0 ? 0.15f : 0f);
-                env = Smooth(0.1f, 0.9f, env);
-                _int[o + j] = _glob * d.Bright * env * (0.05f + 0.95f * ray) * (0.3f + 0.95f * e);
-            }
+            EdgeLine(rb, j0, j1);
+            CurtainLight(rb, j0, j1);
         }
+    }
+
+    /// <summary>A slowly writhing, folded lower edge, tilted across the sky by the slant term. Worked out one column
+    /// beyond each end too, for the fold brightness (neighbouring threads write the same values there).</summary>
+    private void EdgeLine(int rb, int j0, int j1)
+    {
+        var d = Defs[rb];
+        float p = d.Phase, wv = d.Wave, t = _t, H = _skyH;
+        int bw = _bw, o = rb * bw;
+        float slant = 0.14f * MathF.Sin(t * 0.03f + p * 1.3f);
+        for (int j = Math.Max(0, j0 - 1), jEnd = Math.Min(bw, j1 + 1); j < jEnd; j++)
+        {
+            float xs = (j + 0.5f) / bw;
+            float ph = MathF.Tau * xs;
+            _base[o + j] = H * (d.Base + slant * (xs - 0.5f)
+                                       + 0.06f * MathF.Sin(ph * 0.9f * wv + t * 0.07f + p)
+                                       + 0.025f * MathF.Sin(ph * 2.6f * wv - t * 0.13f + p * 1.7f)
+                                       + 0.018f * MathF.Sin(ph * 4.1f * wv - t * 0.23f + p * 2.3f)
+                                       + 0.006f * MathF.Sin(ph * 15f + t * 0.6f));
+        }
+    }
+
+    /// <summary>One curtain's height and brightness: the music, the rays and the patches along it.</summary>
+    private void CurtainLight(int rb, int j0, int j1)
+    {
+        var bands = _bands;
+        var d = Defs[rb];
+        float p = d.Phase, t = _t, H = _skyH;
+        int bw = _bw, o = rb * bw;
+        for (int j = j0; j < j1; j++)
+        {
+            float xs = (j + 0.5f) / bw;
+            float ph = MathF.Tau * xs;
+            float xu = (j + 0.5f) / _unitPx;
+
+            // Music: the band for this stretch of sky, smoothed (fast attack, slow release).
+            float u = xs * 0.9f + t * 0.012f + rb * 0.31f;
+            u -= MathF.Floor(u);
+            float m = 1f - MathF.Abs(2f * u - 1f);
+            float target = MathF.Min(1f, BandLevel(bands, m * 0.82f) * (1.1f + 0.9f * m));
+            ref float e = ref _e[o + j];
+            e += (target - e) * (target > e ? _attack : _decay);
+
+            // Fine vertical rays drifting along the curtain; brighter rays reach higher.
+            float ray = 0.5f + 0.5f * (0.4f * MathF.Sin(xu * 29f + t * 0.35f + p) + 0.3f * MathF.Sin(xu * 71f - t * 0.55f + p * 3f)
+                                     + 0.2f * MathF.Sin(xu * 163f + t * 0.9f + p) + 0.1f * MathF.Sin(xu * 337f - t * 1.4f));
+            ray = FloatUtil.SmoothStep(0.3f, 0.85f, ray); // dark gaps between distinct rays
+            _height[o + j] = H * d.Height * (0.7f + 0.3f * MathF.Sin(ph * 1.7f + t * 0.1f + p)) * (0.85f + 0.4f * e) * (0.75f + 0.4f * ray);
+
+            // Patches along the ribbon that brighten and fade, with gaps between them.
+            float env = 0.25f + 0.7f * MathF.Sin(ph * 1.15f + t * 0.05f + p) + 0.35f * MathF.Sin(ph * 2.9f - t * 0.09f + p * 2f) + (rb == 0 ? 0.15f : 0f);
+            env = FloatUtil.SmoothStep(0.1f, 0.9f, env);
+            _int[o + j] = _glob * d.Bright * env * (0.05f + 0.95f * ray) * (0.3f + 0.95f * e);
+        }
+    }
+
+    /// <summary>The spectrum at <paramref name="at"/> (0 = lowest band, 1 = highest), blended between bands.</summary>
+    private static float BandLevel(float[] bands, float at)
+    {
+        int nb = bands.Length;
+        if (nb == 0) return 0;
+        float bi = at * (nb - 1);
+        int b0 = Math.Clamp((int)bi, 0, nb - 1), b1 = Math.Min(b0 + 1, nb - 1);
+        return bands[b0] + (bands[b1] - bands[b0]) * (bi - b0);
     }
 
     /// <summary>Adds the curtains' light into the buffer for columns [j0, j1).</summary>
@@ -174,10 +189,8 @@ internal sealed class SeasonsSkyAurora
     {
         int bw = _bw, bh = _bh;
         int rowMin = bh, rowMax = -1;
-        const float lutScale = (LutN - 1) / (1f - LutLo);
         for (int rb = 0; rb < Ribbons; rb++)
         {
-            var lr = _lut[rb * 3]; var lg = _lut[rb * 3 + 1]; var lb = _lut[rb * 3 + 2];
             int o = rb * bw;
             for (int j = j0; j < j1; j++)
             {
@@ -189,128 +202,31 @@ internal sealed class SeasonsSkyAurora
                 int y0 = Math.Max(0, (int)MathF.Floor(by - h));
                 int y1 = Math.Min(bh - 1, (int)MathF.Ceiling(by - LutLo * h));
                 if (y1 < y0) continue;
-                if (y0 < rowMin) rowMin = y0;
-                if (y1 > rowMax) rowMax = y1;
-                float inv = 1f / h;
-                for (int y = y0; y <= y1; y++)
-                {
-                    int k = (int)(((by - y) * inv - LutLo) * lutScale);
-                    if ((uint)k >= LutN) continue;
-                    int i = y * bw + j;
-                    _r[i] += I * lr[k]; _g[i] += I * lg[k]; _b[i] += I * lb[k];
-                }
+                rowMin = Math.Min(rowMin, y0);
+                rowMax = Math.Max(rowMax, y1);
+                AddColumn(rb, j, I, by, h, y0, y1);
             }
         }
         _partMin[part] = rowMin;
         _partMax[part] = rowMax;
     }
 
-    /// <summary>Packs the touched low-res rows and stretches them to full resolution.</summary>
-    private unsafe void Upscale()
+    /// <summary>Adds one column of a curtain, rows y0..y1: its lower edge at <paramref name="by"/>,
+    /// <paramref name="h"/> tall, with brightness <paramref name="I"/>.</summary>
+    private void AddColumn(int rb, int j, float I, float by, float h, int y0, int y1)
     {
-        int ds = _ds, bw = _bw, bh = _bh, outW = _fullW;
-        _y0 = _rowMin * ds;
-        _y1 = Math.Min(_fullH, (_rowMax + 1) * ds);
-        int rows = _y1 - _y0;
-        if (rows <= 0) return;
-
-        int y0 = _y0, stride = bw + 1;
-        int parts = rows < 64 ? 1 : Parts;
-        Parallel.For(0, parts, part =>
+        const float lutScale = (LutN - 1) / (1f - LutLo);
+        float[] lr = _lut[rb * 3], lg = _lut[rb * 3 + 1], lb = _lut[rb * 3 + 2];
+        float[] r = _r, g = _g, b = _b;
+        int bw = _bw;
+        float inv = 1f / h;
+        for (int y = y0; y <= y1; y++)
         {
-            int from = y0 + rows * part / parts, to = y0 + rows * (part + 1) / parts;
-            // Pack the low-res rows this range reads, noting each row's lit span (neighbouring ranges may both
-            // pack a shared row: they write the same values).
-            int la = Math.Clamp((int)MathF.Floor((from + 0.5f) / ds - 0.5f), 0, bh - 1);
-            int lz = Math.Clamp((int)MathF.Floor((to - 0.5f) / ds - 0.5f) + 1, 0, bh - 1);
-            for (int y = la; y <= lz; y++)
-            {
-                int src = y * bw, dst = y * stride;
-                int first = bw, last = -1;
-                for (int j = 0; j < bw; j++)
-                {
-                    uint R = ToByte(_r[src + j]), G = ToByte(_g[src + j]), B = ToByte(_b[src + j]);
-                    uint px = B | (G << 8) | (R << 16); // alpha 0: SrcOver becomes a pure add
-                    _low[dst + j] = px;
-                    if (px != 0)
-                    {
-                        if (first == bw) first = j;
-                        last = j;
-                    }
-                }
-                _lowFirst[y] = first;
-                _lowLast[y] = last;
-            }
-
-            fixed (uint* low = _low)
-            fixed (uint* tr = _tmp[part])
-            {
-                uint* full = (uint*)_fullPtr;
-                uint w0 = _w[0], w2 = _w[2 % ds];
-                for (int Y = from; Y < to; Y++)
-                {
-                    uint* o = full + (Y - y0) * outW;
-                    float v = (Y + 0.5f) / ds - 0.5f;
-                    int a = Math.Clamp((int)MathF.Floor(v), 0, bh - 1), b = Math.Min(a + 1, bh - 1);
-                    int lit0 = Math.Min(_lowFirst[a], _lowFirst[b]), lit1 = Math.Max(_lowLast[a], _lowLast[b]);
-                    if (lit1 < lit0)
-                    {
-                        new Span<uint>(o, outW).Clear();
-                        continue;
-                    }
-
-                    // Low-res columns ja..jz produce the lit output; they read columns ja-1..jz+1.
-                    int ja = Math.Max(0, lit0 - 1), jz = Math.Min(bw - 1, lit1 + 1);
-                    uint fy = (uint)(Math.Clamp(v - a, 0f, 1f) * 256f), gy = 256 - fy;
-                    uint* ra = low + a * stride;
-                    uint* rb = low + b * stride;
-                    for (int j = ja; j <= jz; j++) tr[j + 1] = Lerp(ra[j], rb[j], gy, fy);
-                    tr[ja] = ja == 0 ? tr[1] : 0u;          // column ja-1
-                    tr[jz + 2] = jz == bw - 1 ? tr[bw] : 0u; // column jz+1
-
-                    int X0 = Math.Min(outW, ja * ds), X1 = Math.Min(outW, (jz + 1) * ds);
-                    new Span<uint>(o, X0).Clear();
-                    new Span<uint>(o + X1, outW - X1).Clear();
-                    int j0 = ja;
-                    if (ds == 3)
-                    {
-                        // Fast path: of each three output pixels the middle one is the low-res sample itself.
-                        int jEnd = Math.Min(jz, outW / 3 - 1);
-                        for (; j0 <= jEnd; j0++)
-                        {
-                            uint* p = tr + j0;
-                            uint cm = p[0], c0 = p[1], c1 = p[2];
-                            uint* q = o + j0 * 3;
-                            if ((cm | c0 | c1) == 0) { q[0] = 0; q[1] = 0; q[2] = 0; continue; }
-                            q[0] = Lerp(cm, c0, 256 - w0, w0);
-                            q[1] = c0;
-                            q[2] = Lerp(c0, c1, 256 - w2, w2);
-                        }
-                    }
-                    for (int j = j0; j <= jz; j++)
-                    {
-                        uint* p = tr + j; // p[0] = column j-1, p[1] = j, p[2] = j+1
-                        for (int k = 0, X = j * ds; k < ds && X < outW; k++, X++)
-                        {
-                            uint f = _w[k];
-                            int ok = _off[k];
-                            o[X] = Lerp(p[ok], p[ok + 1], 256 - f, f);
-                        }
-                    }
-                }
-            }
-        });
-
-        var info = new SKImageInfo(outW, rows, SKColorType.Bgra8888, SKAlphaType.Premul);
-        _img = SKImage.FromPixels(info, _fullPtr, outW * 4);
-    }
-
-    /// <summary>Blends two packed 8-bit-per-channel pixels with weights summing to 256 (two channels per multiply).</summary>
-    private static uint Lerp(uint a, uint b, uint wa, uint wb)
-    {
-        uint rb = ((a & 0x00FF00FFu) * wa + (b & 0x00FF00FFu) * wb) >> 8 & 0x00FF00FFu;
-        uint ag = (((a >> 8) & 0x00FF00FFu) * wa + ((b >> 8) & 0x00FF00FFu) * wb) & 0xFF00FF00u;
-        return rb | ag;
+            int k = (int)(((by - y) * inv - LutLo) * lutScale);
+            if ((uint)k >= LutN) continue;
+            int i = y * bw + j;
+            r[i] += I * lr[k]; g[i] += I * lg[k]; b[i] += I * lb[k];
+        }
     }
 
     /// <summary>Draws the aurora over the sky, and a faint bloom on the glow layer.</summary>
@@ -391,20 +307,12 @@ internal sealed class SeasonsSkyAurora
                 float v = s < 0
                     ? MathF.Exp(-MathF.Pow(s / 0.035f, 2))
                     : 0.45f * MathF.Exp(-s / 0.04f) + 0.52f * MathF.Pow(1 - s, 1.1f) * (0.55f + 0.45f * MathF.Exp(-s * 2.5f));
-                var col = ColorUtil.Mix(lower, upper, Smooth(0.15f, 0.8f, s));
+                var col = ColorUtil.Mix(lower, upper, FloatUtil.SmoothStep(0.15f, 0.8f, s));
                 col = ColorUtil.Mix(col, SKColors.White, 0.3f * MathF.Exp(-MathF.Abs(s) / 0.05f));
                 lr[k] = col.Red / 255f * v;
                 lg[k] = col.Green / 255f * v;
                 lb[k] = col.Blue / 255f * v;
             }
         }
-    }
-
-    private static uint ToByte(float v) => v >= 1f ? 255u : v <= 0f ? 0u : (uint)(v * 255f);
-
-    private static float Smooth(float a, float b, float x)
-    {
-        float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
-        return t * t * (3 - 2 * t);
     }
 }

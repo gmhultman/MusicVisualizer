@@ -56,8 +56,7 @@ public sealed class SphereVisualizer : IVisualizer
         _spin += ctx.Dt * (0.25f + 0.9f * frame.Mid + 2.5f * frame.Pulse);
         _ringSpin -= ctx.Dt * (0.4f + 1.2f * frame.Treble + 1.5f * frame.Pulse);
         float tilt = 0.4f + 0.18f * MathF.Sin(_time * 0.23f);
-        float cosY = MathF.Cos(_spin), sinY = MathF.Sin(_spin);
-        float cosX = MathF.Cos(tilt), sinX = MathF.Sin(tilt);
+        var view = new View(MathF.Cos(_spin), MathF.Sin(_spin), MathF.Cos(tilt), MathF.Sin(tilt), cx, cy, focal);
 
         // Core glow
         var coreColor = ctx.Palette.Sample(0.1f);
@@ -78,8 +77,7 @@ public sealed class SphereVisualizer : IVisualizer
             float v = bands[b] + (bands[Math.Min(b + 1, n - 1)] - bands[b]) * (bf - b);
             float r = 1f + 0.5f * v * (0.55f + 0.45f * _jitter[i]) + 0.06f * frame.Pulse;
 
-            Project(_x[i] * r, _y[i] * r, _z[i] * r, cosY, sinY, cosX, sinX, cx, cy, focal,
-                    out float sx, out float sy, out float zc);
+            view.Project(_x[i] * r, _y[i] * r, _z[i] * r, out float sx, out float sy, out float zc);
 
             float depth = Math.Clamp((zc - (CameraDistance - 1.5f)) / 3f, 0f, 1f); // 0 front .. 1 back
             float persp = CameraDistance / zc;
@@ -98,12 +96,11 @@ public sealed class SphereVisualizer : IVisualizer
         }
 
         // Orbit rings (each tilted differently, spinning against the sphere).
-        DrawRing(ctx, 1.7f, 0.55f, _ringSpin, cosY, sinY, cosX, sinX, cx, cy, focal);
-        DrawRing(ctx, 2.0f, -0.35f, -_ringSpin * 0.7f, cosY, sinY, cosX, sinX, cx, cy, focal);
+        DrawRing(ctx, 1.7f, 0.55f, _ringSpin, view);
+        DrawRing(ctx, 2.0f, -0.35f, -_ringSpin * 0.7f, view);
     }
 
-    private void DrawRing(in RenderContext ctx, float radius, float ringTilt, float ringSpin,
-                          float cosY, float sinY, float cosX, float sinX, float cx, float cy, float focal)
+    private void DrawRing(in RenderContext ctx, float radius, float ringTilt, float ringSpin, in View view)
     {
         var bands = ctx.Frame.Bands;
         int n = bands.Length;
@@ -121,7 +118,7 @@ public sealed class SphereVisualizer : IVisualizer
             float y = -z * st;                                      // tilt the ring's plane
             z *= ct;
 
-            Project(x, y, z, cosY, sinY, cosX, sinX, cx, cy, focal, out float sx, out float sy, out float zc);
+            view.Project(x, y, z, out float sx, out float sy, out float zc);
             float depth = Math.Clamp((zc - (CameraDistance - 2.2f)) / 4.4f, 0f, 1f);
             float persp = CameraDistance / zc;
             _dot.Color = ctx.Palette.Sample(m).WithAlpha((byte)(230 * (1f - 0.75f * depth) * (0.35f + 0.65f * v)));
@@ -129,17 +126,20 @@ public sealed class SphereVisualizer : IVisualizer
         }
     }
 
-    private static void Project(float x, float y, float z, float cosY, float sinY, float cosX, float sinX,
-                                float cx, float cy, float focal, out float sx, out float sy, out float zc)
+    /// <summary>The frame's rotation (as sines and cosines), screen centre and focal length.</summary>
+    private readonly record struct View(float CosY, float SinY, float CosX, float SinX, float Cx, float Cy, float Focal)
     {
-        // Rotate around Y (spin), then X (tilt), then perspective-project.
-        float x1 = x * cosY + z * sinY;
-        float z1 = -x * sinY + z * cosY;
-        float y2 = y * cosX - z1 * sinX;
-        float z2 = y * sinX + z1 * cosX;
-        zc = z2 + CameraDistance;
-        float s = focal / zc;
-        sx = cx + x1 * s;
-        sy = cy + y2 * s;
+        public void Project(float x, float y, float z, out float sx, out float sy, out float zc)
+        {
+            // Rotate around Y (spin), then X (tilt), then perspective-project.
+            float x1 = x * CosY + z * SinY;
+            float z1 = -x * SinY + z * CosY;
+            float y2 = y * CosX - z1 * SinX;
+            float z2 = y * SinX + z1 * CosX;
+            zc = z2 + CameraDistance;
+            float s = Focal / zc;
+            sx = Cx + x1 * s;
+            sy = Cy + y2 * s;
+        }
     }
 }

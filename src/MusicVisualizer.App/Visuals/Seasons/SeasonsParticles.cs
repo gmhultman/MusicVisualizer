@@ -73,7 +73,7 @@ internal sealed class SeasonsParticles
 
         // How many particles fit, relative to a 1080p window; sparser over the whole desktop.
         float area = L.W * L.H / (1920f * 1080f) / (_sz * _sz);
-        float fallMul = L.Strip ? 1f : L.Overlay ? 0.4f : 1f;
+        float fallMul = L.Overlay && !L.Strip ? 0.4f : 1f;
 
         // The wind blows mostly left to right, a little stronger and weaker over time; gusts come with beats.
         float dir = 0.8f + 0.2f * MathF.Sin(f.Time * 0.043f);
@@ -176,13 +176,18 @@ internal sealed class SeasonsParticles
             }
             _snowCount[layer]++;
 
-            var color = _snowColor.WithAlpha((byte)(255 * alpha * (layer == 0 ? 0.65f : layer == 1 ? 0.85f : 0.8f)));
+            var color = _snowColor.WithAlpha((byte)(255 * alpha * layer switch { 0 => 0.65f, 1 => 0.85f, _ => 0.8f }));
             if (layer == 2) _front.Add(atlas.SoftDot, p.X[i], p.Y[i], p.Size[i] / atlas.SoftDotSize, color);
             else _back.Add(atlas.SmallDot, p.X[i], p.Y[i], p.Size[i] / atlas.SmallDotSize, color);
         }
 
-        // Keep each layer topped up. Heavier snowfall grows faster than linearly, so a light dusting stays light.
-        float amount = MathF.Pow(f.S.SnowFall, 1.5f) * density;
+        TopUpSnow(L, f.S.SnowFall, density);
+    }
+
+    /// <summary>Keeps each layer topped up. Heavier snowfall grows faster than linearly, so a light dusting stays light.</summary>
+    private void TopUpSnow(in SeasonLayout L, float snowFall, float density)
+    {
+        float amount = MathF.Pow(snowFall, 1.5f) * density;
         for (int layer = 0; layer < 3; layer++)
         {
             // Over the desktop there's no distance to see into: few far flakes.
@@ -224,60 +229,86 @@ internal sealed class SeasonsParticles
     {
         var L = f.L;
         var p = _leaves;
-        var atlas = _atlas;
         float margin = L.W * 0.05f;
         float follow = 1f - MathF.Exp(-dt * 1.1f);
         float settle = 1f - MathF.Exp(-dt * 1.5f);
-        float leafFall = f.S.LeafFall;
         int steady = 0; // leaves not from a beat's flurry: the flurries come on top of the steady fall
 
         for (int i = p.Count - 1; i >= 0; i--)
         {
             p.Age[i] += dt;
             float alpha = MathF.Min(1f, p.Age[i] / 0.5f);
-            float tilt;
+            float tilt = 0;
             if (p.Landed[i] >= 0)
             {
                 // Resting on the ground: lie still, then fade into the leaf litter.
                 p.Landed[i] += dt;
                 alpha *= 1f - p.Landed[i] / 1.4f;
                 if (alpha <= 0) { p.RemoveAt(i); continue; }
-                tilt = 0;
             }
             else
             {
-                if (beat)
-                {
-                    // A gust catches the leaf: blown sideways and set spinning.
-                    p.Vx[i] += bs * _sz * (50f + 70f * Rand());
-                    p.Spin[i] += (Rand() - 0.5f) * 5f * bs;
-                    p.Vy[i] -= bs * _sz * 15f * Rand();
-                }
-                p.Vx[i] += (_windX - p.Vx[i]) * follow;
-                p.Vy[i] += (p.Speed[i] - p.Vy[i]) * settle;
-                p.Spin[i] += (p.Life[i] - p.Spin[i]) * settle * 0.4f; // spin relaxes to the leaf's own tumble
-                p.Phase[i] += p.Freq[i] * dt;   // pendulum flutter
-                p.Phase2[i] += p.Freq2[i] * dt; // flipping over
-                p.Rot[i] += p.Spin[i] * dt;
-                float swing = MathF.Sin(p.Phase[i]);
-                // Side to side like a falling leaf: fastest sideways mid-swing, dropping quicker at the ends.
-                p.X[i] += (p.Vx[i] + MathF.Cos(p.Phase[i]) * p.Size[i] * 2.2f) * dt;
-                p.Y[i] += p.Vy[i] * (0.6f + 0.6f * swing * swing) * dt;
-                tilt = -0.55f * MathF.Cos(p.Phase[i]);
-                if (p.Y[i] >= p.LandY[i]) { p.Landed[i] = 0; p.Rot[i] += tilt; tilt = 0; }
+                if (beat) GustLeaf(i, bs);
+                tilt = FlutterLeaf(i, dt, follow, settle);
                 if (p.Y[i] > L.H + p.Size[i] * 2) { p.RemoveAt(i); continue; }
                 Wrap(p, i, L.W, margin);
             }
 
-            float c = MathF.Cos(p.Phase2[i]);
-            int frame = Math.Clamp((int)((1f - MathF.Abs(c)) / 0.174f + 0.5f), 0, SeasonsParticlesAtlas.FlipFrames - 1);
-            var baseColor = p.Color[i];
-            if (c < 0) baseColor = ColorUtil.Mix(baseColor, new SKColor(214, 196, 150), 0.18f); // paler underside
             if (p.Delay[i] == 0) steady++;
-            var sprite = atlas.Leaf[p.Tag[i] * SeasonsParticlesAtlas.FlipFrames + frame];
-            _mid.Add(sprite, p.X[i], p.Y[i], p.Size[i] / atlas.LeafSize, p.Rot[i] + tilt, Lit(baseColor, alpha));
+            AddLeafSprite(i, tilt, alpha);
         }
 
+        TopUpLeaves(f, density, steady, beat, bs);
+    }
+
+    /// <summary>A gust catches the leaf: blown sideways and set spinning.</summary>
+    private void GustLeaf(int i, float bs)
+    {
+        var p = _leaves;
+        p.Vx[i] += bs * _sz * (50f + 70f * Rand());
+        p.Spin[i] += (Rand() - 0.5f) * 5f * bs;
+        p.Vy[i] -= bs * _sz * 15f * Rand();
+    }
+
+    /// <summary>Moves a leaf in the air, and lands it when it gets to its resting height. Returns how far it's
+    /// tilted by its swing.</summary>
+    private float FlutterLeaf(int i, float dt, float follow, float settle)
+    {
+        var p = _leaves;
+        p.Vx[i] += (_windX - p.Vx[i]) * follow;
+        p.Vy[i] += (p.Speed[i] - p.Vy[i]) * settle;
+        p.Spin[i] += (p.Life[i] - p.Spin[i]) * settle * 0.4f; // spin relaxes to the leaf's own tumble
+        p.Phase[i] += p.Freq[i] * dt;   // pendulum flutter
+        p.Phase2[i] += p.Freq2[i] * dt; // flipping over
+        p.Rot[i] += p.Spin[i] * dt;
+        float swing = MathF.Sin(p.Phase[i]);
+        // Side to side like a falling leaf: fastest sideways mid-swing, dropping quicker at the ends.
+        p.X[i] += (p.Vx[i] + MathF.Cos(p.Phase[i]) * p.Size[i] * 2.2f) * dt;
+        p.Y[i] += p.Vy[i] * (0.6f + 0.6f * swing * swing) * dt;
+        float tilt = -0.55f * MathF.Cos(p.Phase[i]);
+        if (p.Y[i] < p.LandY[i]) return tilt;
+        p.Landed[i] = 0;
+        p.Rot[i] += tilt;
+        return 0;
+    }
+
+    private void AddLeafSprite(int i, float tilt, float alpha)
+    {
+        var p = _leaves;
+        float c = MathF.Cos(p.Phase2[i]);
+        var color = p.Color[i];
+        if (c < 0) color = ColorUtil.Mix(color, new SKColor(214, 196, 150), 0.18f); // paler underside
+        var sprite = _atlas.Leaf[p.Tag[i] * SeasonsParticlesAtlas.FlipFrames + FlipFrame(c)];
+        _mid.Add(sprite, p.X[i], p.Y[i], p.Size[i] / _atlas.LeafSize, p.Rot[i] + tilt, Lit(color, alpha));
+    }
+
+    /// <summary>Which atlas frame shows a leaf or petal flipped over by an angle with cosine <paramref name="c"/>.</summary>
+    private static int FlipFrame(float c) =>
+        Math.Clamp((int)((1f - MathF.Abs(c)) / 0.174f + 0.5f), 0, SeasonsParticlesAtlas.FlipFrames - 1);
+
+    private void TopUpLeaves(in SceneFrame f, float density, int steady, bool beat, float bs)
+    {
+        float leafFall = f.S.LeafFall;
         int target = (int)(110f * leafFall * density);
         int deficit = target - steady;
         bool anywhere = steady < target / 2;
@@ -308,10 +339,16 @@ internal sealed class SeasonsParticles
         p.Phase2[i] = Rand() * MathF.Tau;
         p.Freq2[i] = (Rand() < 0.5f ? -1 : 1) * (0.6f + 1.6f * Rand());
         p.Rot[i] = Rand() * MathF.Tau;
-        float tumble = Rand() < 0.4f ? (Rand() - 0.5f) * 0.6f : (Rand() < 0.5f ? -1 : 1) * (0.8f + 2.2f * Rand());
+        float tumble;
+        if (Rand() < 0.4f) tumble = (Rand() - 0.5f) * 0.6f;
+        else
+        {
+            int direction = Rand() < 0.5f ? -1 : 1;
+            tumble = direction * (0.8f + 2.2f * Rand());
+        }
         p.Life[i] = p.Spin[i] = tumble;
         float shape = Rand();
-        p.Tag[i] = (byte)(shape < 0.5f ? 0 : shape < 0.75f ? 1 : 2);
+        p.Tag[i] = (byte)(shape switch { < 0.5f => 0, < 0.75f => 1, _ => 2 });
         p.LandY[i] = LandAt(L, L.Overlay ? Rand() * 1.1f : 0.3f + 0.85f * Rand());
         p.Color[i] = Jitter(PickLeafColor(f.S), 0.08f);
 
@@ -355,7 +392,6 @@ internal sealed class SeasonsParticles
         float margin = L.W * 0.05f;
         float follow = 1f - MathF.Exp(-dt * 1.4f);
         float settle = 1f - MathF.Exp(-dt * 1.2f);
-        float petalFall = f.S.PetalFall;
         int steady = 0; // petals not from a beat's puff
 
         for (int i = p.Count - 1; i >= 0; i--)
@@ -371,27 +407,43 @@ internal sealed class SeasonsParticles
             }
             else
             {
-                p.Vx[i] += (_windX * 1.05f - p.Vx[i]) * follow;
-                p.Vy[i] += (p.Speed[i] - p.Vy[i]) * settle;
-                p.Phase[i] += p.Freq[i] * dt;
-                p.Phase2[i] += p.Freq2[i] * dt;
-                p.Rot[i] += p.Spin[i] * dt;
-                float swing = MathF.Sin(p.Phase[i]);
-                p.X[i] += (p.Vx[i] + MathF.Cos(p.Phase[i]) * p.Size[i] * 2.4f) * dt;
-                p.Y[i] += p.Vy[i] * (0.55f + 0.7f * swing * swing) * dt;
-                tilt = -0.6f * MathF.Cos(p.Phase[i]);
-                if (p.Y[i] >= p.LandY[i]) { p.Landed[i] = 0; p.Rot[i] += tilt; tilt = 0; }
+                tilt = FlutterPetal(i, dt, follow, settle);
                 if (p.Y[i] > L.H + p.Size[i] * 2) { p.RemoveAt(i); continue; }
                 Wrap(p, i, L.W, margin);
             }
 
             if (p.Delay[i] == 0) steady++;
             float c = MathF.Cos(p.Phase2[i]);
-            int frame = Math.Clamp((int)((1f - MathF.Abs(c)) / 0.174f + 0.5f), 0, SeasonsParticlesAtlas.FlipFrames - 1);
             var baseColor = c < 0 ? ColorUtil.Mix(p.Color[i], SKColors.White, 0.25f) : p.Color[i];
-            _mid.Add(atlas.Petal[frame], p.X[i], p.Y[i], p.Size[i] / atlas.PetalSize, p.Rot[i] + tilt, Lit(baseColor, alpha * 0.95f));
+            _mid.Add(atlas.Petal[FlipFrame(c)], p.X[i], p.Y[i], p.Size[i] / atlas.PetalSize, p.Rot[i] + tilt, Lit(baseColor, alpha * 0.95f));
         }
 
+        TopUpPetals(f, density, steady, beat, bs);
+    }
+
+    /// <summary>Like <see cref="FlutterLeaf"/>, but lighter: a wider swing and a steady spin.</summary>
+    private float FlutterPetal(int i, float dt, float follow, float settle)
+    {
+        var p = _petals;
+        p.Vx[i] += (_windX * 1.05f - p.Vx[i]) * follow;
+        p.Vy[i] += (p.Speed[i] - p.Vy[i]) * settle;
+        p.Phase[i] += p.Freq[i] * dt;
+        p.Phase2[i] += p.Freq2[i] * dt;
+        p.Rot[i] += p.Spin[i] * dt;
+        float swing = MathF.Sin(p.Phase[i]);
+        p.X[i] += (p.Vx[i] + MathF.Cos(p.Phase[i]) * p.Size[i] * 2.4f) * dt;
+        p.Y[i] += p.Vy[i] * (0.55f + 0.7f * swing * swing) * dt;
+        float tilt = -0.6f * MathF.Cos(p.Phase[i]);
+        if (p.Y[i] < p.LandY[i]) return tilt;
+        p.Landed[i] = 0;
+        p.Rot[i] += tilt;
+        return 0;
+    }
+
+    private void TopUpPetals(in SceneFrame f, float density, int steady, bool beat, float bs)
+    {
+        var L = f.L;
+        float petalFall = f.S.PetalFall;
         int target = (int)(70f * petalFall * density);
         int deficit = target - steady;
         bool anywhere = steady < target / 2;
@@ -533,17 +585,10 @@ internal sealed class SeasonsParticles
     {
         var L = f.L;
         var p = _flies;
-        var atlas = _atlas;
         var glow = f.Ctx.GlowCanvas;
-        float sz = _sz;
         float amount = f.S.Fireflies;
         int target = TargetFlies(L, amount);
-
-        // Where they hover: over the meadow and the near shore; in overlay, along the bottom band.
-        float yTop, yBot = L.H * 0.98f;
-        if (L.Strip) yTop = L.H * 0.12f;
-        else if (L.Overlay) yTop = L.GroundTop - L.H * 0.12f;
-        else yTop = L.Horizon - L.H * 0.15f;
+        float yTop = FlyTop(L), yBot = L.H * 0.98f;
 
         // A beat sets off one group of fireflies together, rippling quickly across the field; a strong beat sets
         // off all of them.
@@ -555,31 +600,13 @@ internal sealed class SeasonsParticles
         for (int i = p.Count - 1; i >= 0; i--)
         {
             p.Age[i] += dt;
-            // Lazy wandering: a heading that turns at a slowly changing rate.
-            p.Freq[i] = Math.Clamp(p.Freq[i] + (Rand() - 0.5f) * dt * 3f, -1.1f, 1.1f);
-            p.Phase[i] += p.Freq[i] * dt;
-            float vx = MathF.Cos(p.Phase[i]) * p.Speed[i] + _windX * 0.12f;
-            float vy = MathF.Sin(p.Phase[i]) * p.Speed[i] * 0.7f;
-            // Drift back into the band if they stray out of it.
-            if (p.Y[i] < yTop) vy += (yTop - p.Y[i]) * 0.6f + sz * 4f;
-            else if (p.Y[i] > yBot) vy -= (p.Y[i] - yBot) * 0.6f + sz * 4f;
-            p.X[i] += vx * dt;
-            p.Y[i] += vy * dt;
+            WanderFly(i, dt, yTop, yBot);
             Wrap(p, i, L.W, margin);
 
-            // Own slow blink: a soft glow that swells and fades, then a dark pause.
-            p.Phase2[i] += p.Freq2[i] * dt;
-            float ph = p.Phase2[i] - MathF.Floor(p.Phase2[i]);
-            float own = ph < 0.2f ? MathF.Sin(ph / 0.2f * MathF.PI) : 0f;
-            own *= own;
-
+            float own = Blink(i, dt);
             if (beat && amount > 0.02f && (all || p.Tag[i] == group))
                 p.Delay[i] = 0.0001f + p.X[i] / L.W * 0.16f + Rand() * 0.04f;
-            if (p.Delay[i] > 0)
-            {
-                p.Delay[i] -= dt;
-                if (p.Delay[i] <= 0) { p.Delay[i] = 0; p.Flash[i] = MathF.Max(p.Flash[i], 0.7f + 0.3f * bs); }
-            }
+            CountDownFlash(i, dt, bs);
             p.Flash[i] *= flashDecay;
 
             float b = MathF.Max(own * 0.75f, p.Flash[i]);
@@ -587,26 +614,71 @@ internal sealed class SeasonsParticles
 
             // Fewer wanted (night ending, season turning): retire the ones that are currently dark.
             if (p.Count > target && b < 0.02f) { p.RemoveAt(i); continue; }
-            if (b < 0.01f) continue;
-
-            float x = p.X[i], y = p.Y[i];
-            float r = p.Size[i];
-            _lights.Add(atlas.SoftDot, x, y, r * 4.5f / atlas.SoftDotSize, _flyColor.WithAlpha((byte)(70 * b)));
-            _lights.Add(atlas.SoftDot, x, y, r * (3.2f + 1.6f * p.Flash[i]) / atlas.SoftDotSize, _flyCore.WithAlpha((byte)(255 * b)));
-            if (glow != null)
-            {
-                _glowPaint.Color = _flyColor.WithAlpha((byte)(170 * b));
-                glow.DrawCircle(x, y, r * (4.5f + 3f * p.Flash[i]), _glowPaint);
-            }
+            if (b >= 0.01f) AddFlyLight(i, b, glow);
         }
 
         for (int k = p.Count; k < target; k++) SpawnFirefly(L, yTop, yBot);
     }
 
+    /// <summary>The highest they hover: over the meadow and the near shore; in overlay, along the bottom band.</summary>
+    private static float FlyTop(in SeasonLayout L)
+    {
+        if (L.Strip) return L.H * 0.12f;
+        return L.Overlay ? L.GroundTop - L.H * 0.12f : L.Horizon - L.H * 0.15f;
+    }
+
+    /// <summary>Lazy wandering: a heading that turns at a slowly changing rate.</summary>
+    private void WanderFly(int i, float dt, float yTop, float yBot)
+    {
+        var p = _flies;
+        p.Freq[i] = Math.Clamp(p.Freq[i] + (Rand() - 0.5f) * dt * 3f, -1.1f, 1.1f);
+        p.Phase[i] += p.Freq[i] * dt;
+        float vx = MathF.Cos(p.Phase[i]) * p.Speed[i] + _windX * 0.12f;
+        float vy = MathF.Sin(p.Phase[i]) * p.Speed[i] * 0.7f;
+        // Drift back into the band if they stray out of it.
+        if (p.Y[i] < yTop) vy += (yTop - p.Y[i]) * 0.6f + _sz * 4f;
+        else if (p.Y[i] > yBot) vy -= (p.Y[i] - yBot) * 0.6f + _sz * 4f;
+        p.X[i] += vx * dt;
+        p.Y[i] += vy * dt;
+    }
+
+    /// <summary>A firefly's own slow blink: a soft glow that swells and fades, then a dark pause.</summary>
+    private float Blink(int i, float dt)
+    {
+        var p = _flies;
+        p.Phase2[i] += p.Freq2[i] * dt;
+        float ph = p.Phase2[i] - MathF.Floor(p.Phase2[i]);
+        float own = ph < 0.2f ? MathF.Sin(ph / 0.2f * MathF.PI) : 0f;
+        return own * own;
+    }
+
+    /// <summary>Sets off the flash a beat has lined up for this firefly once its delay runs out.</summary>
+    private void CountDownFlash(int i, float dt, float bs)
+    {
+        var p = _flies;
+        if (p.Delay[i] <= 0) return;
+        p.Delay[i] = MathF.Max(0, p.Delay[i] - dt);
+        if (p.Delay[i] <= 0) p.Flash[i] = MathF.Max(p.Flash[i], 0.7f + 0.3f * bs);
+    }
+
+    private void AddFlyLight(int i, float b, SKCanvas? glow)
+    {
+        var p = _flies;
+        var atlas = _atlas;
+        float x = p.X[i], y = p.Y[i];
+        float r = p.Size[i];
+        _lights.Add(atlas.SoftDot, x, y, r * 4.5f / atlas.SoftDotSize, _flyColor.WithAlpha((byte)(70 * b)));
+        _lights.Add(atlas.SoftDot, x, y, r * (3.2f + 1.6f * p.Flash[i]) / atlas.SoftDotSize, _flyCore.WithAlpha((byte)(255 * b)));
+        if (glow == null) return;
+        _glowPaint.Color = _flyColor.WithAlpha((byte)(170 * b));
+        glow.DrawCircle(x, y, r * (4.5f + 3f * p.Flash[i]), _glowPaint);
+    }
+
     private int TargetFlies(in SeasonLayout L, float amount)
     {
         float width = L.W / 1920f / _sz;
-        float mul = L.Strip ? 0.45f : L.Overlay ? 0.7f : 1f;
+        float fullSizeMul = L.Overlay ? 0.7f : 1f;
+        float mul = L.Strip ? 0.45f : fullSizeMul;
         return Math.Min(MaxFlies, (int)(48f * amount * width * mul));
     }
 

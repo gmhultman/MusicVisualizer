@@ -84,7 +84,9 @@ public sealed class TvShow : IDisposable
         {
             switch (verb)
             {
-                case "show": if (Find(arg) is { } v) Show(v); break;
+                case "show":
+                    if (Find(arg) is { } v) Show(v);
+                    break;
                 case "next-vis": Step(1, auto: false); break;
                 case "prev-vis": Step(-1, auto: false); break;
                 case "toggle": Toggle(arg); break;
@@ -94,7 +96,9 @@ public sealed class TvShow : IDisposable
                     int pi = Math.Max(0, all.ToList().FindIndex(p => p.Name == Palette.Name));
                     SetPalette(all[Wrap(pi + (arg == "-1" ? -1 : 1), all.Count)]);
                     break;
-                case "cycle": if (TvSettings.CycleChoices.Contains(arg)) SetCycle(arg); break;
+                case "cycle":
+                    if (TvSettings.CycleChoices.Contains(arg)) SetCycle(arg);
+                    break;
                 case "cycle-step":
                     var choices = TvSettings.CycleChoices;
                     int ci = Math.Max(0, Array.IndexOf(choices, _settings.Cycle));
@@ -174,7 +178,11 @@ public sealed class TvShow : IDisposable
         {
             do next = list[_rng.Next(list.Count)]; while (next.Name == Current.Name);
         }
-        else next = list[Wrap((i < 0 ? (direction > 0 ? -1 : 0) : i) + direction, list.Count)];
+        else
+        {
+            if (i < 0) i = direction > 0 ? -1 : 0; // the current one is switched off: start from the first or last
+            next = list[Wrap(i + direction, list.Count)];
+        }
         Show(next);
     }
 

@@ -23,8 +23,10 @@ public sealed class IdleMode
     private MainWindow? _idleWindow, _original;
     private bool _hidOriginal, _wasActive, _armed, _ending, _idleWindowClosed;
     private nint _keyboardHook;
-    private NativeMethods.LowLevelKeyboardProc? _hookProc; // kept alive while the hook is installed
-    private NativeMethods.POINT _anchor, _lastPos;
+#pragma warning disable S1450 // must be a field: Windows calls the delegate, so it can't be garbage collected while the hook is installed
+    private NativeMethods.LowLevelKeyboardProc? _hookProc;
+#pragma warning restore S1450
+    private NativeMethods.NativePoint _anchor, _lastPos;
     private uint _lastInput;
 
     public IdleMode(App app)
