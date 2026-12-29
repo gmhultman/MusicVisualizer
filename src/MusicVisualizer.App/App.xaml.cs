@@ -252,6 +252,7 @@ public partial class App : Application
     {
         Settings.Glow = !Settings.Glow;
         Settings.Save();
+        _tv?.OnAppSettingsChanged(); // the TV's picture follows the glow setting
         RaiseNotice(Settings.Glow ? "Glow on" : "Glow off");
     }
 

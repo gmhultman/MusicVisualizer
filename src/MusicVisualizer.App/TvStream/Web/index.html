@@ -240,7 +240,7 @@
     else if (video.paused || video.readyState < 2) lines.push('Starting the video…');
     else {
       const behind = video.buffered.length ? video.buffered.end(video.buffered.length - 1) - video.currentTime : 0;
-      lines.push((vhello ? vhello.visualizer + ' (' + vhello.quality + ' quality)' : 'Video') + ' — ' + Math.round(vkbps) + ' kbps, ' + Math.round(behind * 1000) + ' ms buffered');
+      lines.push((state ? state.current : 'Video') + (vhello ? ' (' + vhello.quality + ' quality)' : '') + ' — ' + Math.round(vkbps) + ' kbps, ' + Math.round(behind * 1000) + ' ms buffered');
       lines.push('stalls ' + stalls + '   catch-ups ' + seeks + (video.muted ? '   (muted: press OK)' : ''));
     }
     if (!controlConnected) lines.push('Remote control: not connected');
@@ -273,6 +273,13 @@
     state.visualizers.forEach(function (v) { rows.push({ kind: 'vis', label: v.name, v: v }); });
   }
 
+  /** Names go into the menu's HTML, and custom palettes can be called anything. */
+  function escapeHtml(text) {
+    const el = document.createElement('div');
+    el.textContent = text;
+    return el.innerHTML;
+  }
+
   function renderMenu() {
     if (!state) { menuEl.innerHTML = '<div class="row">Connecting…</div>'; return; }
     buildRows();
@@ -284,14 +291,14 @@
       if (r.kind === 'palette') {
         const pal = state.palettes.find(function (p) { return p.name === state.palette; });
         const grad = pal ? 'linear-gradient(90deg,' + pal.colors.join(',') + ')' : '#888';
-        right = '<span class="value"><span class="swatch" style="background:' + grad + '"></span>' + state.palette + '</span>';
+        right = '<span class="value"><span class="swatch" style="background:' + grad + '"></span>' + escapeHtml(state.palette) + '</span>';
       } else if (r.kind === 'cycle') right = '<span class="value">' + (CYCLE_LABELS[state.cycle] || state.cycle) + '</span>';
       else if (r.kind === 'shuffle') right = '<span class="value">' + (state.shuffle ? 'On' : 'Off') + '</span>';
       const tick = r.kind === 'vis' && r.v.enabled ? '&#9745;' : '&#9744;';
       const box = r.kind === 'vis' ? '<span class="box" data-box="1">' + tick + '</span>' : '';
       const now = r.kind === 'vis' && r.v.name === state.current ? '<span class="now">showing</span>' : '';
       html += '<div class="row' + (i === sel ? ' sel' : '') + '" data-i="' + i + '">' + box +
-              '<span class="label">' + r.label + '</span>' + now + right + '</div>';
+              '<span class="label">' + escapeHtml(r.label) + '</span>' + now + right + '</div>';
     });
     html += '<div class="hint">Up / Down: move &nbsp;·&nbsp; OK: choose &nbsp;·&nbsp; Left / Right: change<br>' +
             'Ticked visualizers are the ones Down and auto-cycle step through.</div>';

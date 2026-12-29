@@ -101,6 +101,11 @@ public sealed class TvStreamService : IAsyncDisposable
         builder.WebHost.UseUrls($"http://0.0.0.0:{_settings.Tv.Port}");
         var web = builder.Build();
         web.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
+        web.Use(async (ctx, next) =>
+        {
+            if (IsFromTvPage(ctx.Request.Host, ctx.Request.Headers.Origin)) await next(ctx);
+            else ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        });
         string page = PageHtml();
         web.MapGet("/", (HttpContext ctx) =>
         {
@@ -306,6 +311,22 @@ public sealed class TvStreamService : IAsyncDisposable
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// <summary>
+    /// Whether a request may be served. Browsers let any website open a WebSocket to this PC, which would let it
+    /// control the music and listen in, so only our own page may: the origin must be the address it was loaded from.
+    /// That address must be an IP or this PC's name, because a website can point its own domain at this PC.
+    /// </summary>
+    /// <param name="origin">The page making the request; browsers always send it with WebSockets, not for the page itself.</param>
+    internal static bool IsFromTvPage(HostString host, string? origin)
+    {
+        string name = host.Host;
+        bool isThisPc = IPAddress.TryParse(name.Trim('[', ']'), out _)
+            || name.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || name.Split('.')[0].Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+        if (!isThisPc || string.IsNullOrEmpty(origin)) return isThisPc;
+        return Uri.TryCreate(origin, UriKind.Absolute, out var page) && page.Authority.Equals(host.Value, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>The TV page, built into the app.</summary>
     private static string PageHtml()
