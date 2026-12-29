@@ -122,7 +122,7 @@ public partial class App : Application
         await Updater.CheckAsync(manual: false);
     }
 
-    public async void CheckForUpdatesNow()
+    public async Task CheckForUpdatesNowAsync()
     {
         var message = await Updater.CheckAsync(manual: true);
         if (message != null) _tray?.ShowMessage(message);
@@ -275,7 +275,12 @@ public partial class App : Application
     }
 
     internal static string FormatMinutes(double minutes) =>
-        minutes < 1 ? $"{Math.Round(minutes * 60)} s" : minutes == 1 ? "1 minute" : $"{minutes:0.##} minutes";
+        minutes switch
+        {
+            < 1 => $"{Math.Round(minutes * 60)} s",
+            1 => "1 minute",
+            _ => $"{minutes:0.##} minutes",
+        };
 
     /// <summary>
     /// Call after changing anything in <see cref="Settings"/> directly (the Settings window does this on every edit):
@@ -424,18 +429,18 @@ public partial class App : Application
         {
             if (_tvBusy != null) return _tvBusy;
             if (_tv == null || !_tv.IsRunning) return _tv?.LastError ?? "Off.";
-            var address = _tv.Addresses.FirstOrDefault() ?? $"http://<this PC's address>:{Settings.Tv.Port}";
+            var address = _tv.GetAddresses().FirstOrDefault() ?? $"http://<this PC's address>:{Settings.Tv.Port}";
             string watching = _tv.Viewers switch { 0 => "No TV is watching yet.", 1 => "1 TV is watching.", var n => $"{n} TVs are watching." };
             string error = _tv.LastError is { } e ? $"  {e}" : "";
             return $"Open {address} in the TV's web browser. {watching} Encoder: {_tv.EncoderLabel}.{error}";
         }
     }
 
-    public void ToggleTvStream() => SetTvStreaming(!TvStreaming);
+    public void ToggleTvStream() => _ = SetTvStreamingAsync(!TvStreaming);
 
     /// <summary>Turns streaming on (downloading FFmpeg first if needed, after asking) or off. One change at a time:
     /// clicks while one is under way (or its question is open) are ignored.</summary>
-    public async void SetTvStreaming(bool on)
+    public async Task SetTvStreamingAsync(bool on)
     {
         if (_tv == null || _tvBusy != null || on == TvStreaming) return;
         SetTvBusy(on ? "Starting…" : "Stopping…");
@@ -448,7 +453,7 @@ public partial class App : Application
     }
 
     /// <summary>Restarts streaming if it's on (after the quality changed); TVs reconnect by themselves.</summary>
-    public async void RestartTvStream()
+    public async Task RestartTvStreamAsync()
     {
         if (_tv == null || !TvStreaming || _tvBusy != null) return;
         SetTvBusy("Restarting…");
@@ -481,7 +486,7 @@ public partial class App : Application
             if (_screensaver != null) _screensaver.KeepSystemAwake = true;
             Settings.Tv.Streaming = true;
             Settings.Save();
-            var address = _tv.Addresses.FirstOrDefault();
+            var address = _tv.GetAddresses().FirstOrDefault();
             _tray?.ShowMessage(address != null
                 ? $"Streaming to TV. Open {address} in the TV's web browser."
                 : "Streaming to TV, but this PC doesn't seem to be on a network the TV can reach.");
@@ -539,7 +544,7 @@ public partial class App : Application
             "Stream to TV", MessageBoxButton.YesNo, MessageBoxImage.Question);
         }
         finally { SetTvBusy(null); }
-        if (answer == MessageBoxResult.Yes) SetTvStreaming(true);
+        if (answer == MessageBoxResult.Yes) _ = SetTvStreamingAsync(true);
         else TvStreamEnded();
     }
 

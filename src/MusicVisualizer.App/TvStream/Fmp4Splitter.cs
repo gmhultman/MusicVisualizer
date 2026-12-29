@@ -18,25 +18,8 @@ internal static class Fmp4Splitter
         var init = new MemoryStream();
         byte[]? moof = null;
         var header = new byte[16];
-        while (true)
+        while (ReadBox(input, header, out string type) is { } box)
         {
-            if (!ReadExactly(input, header.AsSpan(0, 8))) return;
-            long size = (uint)(header[0] << 24 | header[1] << 16 | header[2] << 8 | header[3]);
-            string type = Encoding.ASCII.GetString(header, 4, 4);
-            int headerLen = 8;
-            if (size == 1)
-            {
-                // A 64-bit box size follows the type.
-                if (!ReadExactly(input, header.AsSpan(8, 8))) return;
-                size = 0;
-                for (int i = 8; i < 16; i++) size = size << 8 | header[i];
-                headerLen = 16;
-            }
-            if (size < headerLen || size > MaxBox) return; // not a sane box: stop rather than misread
-            var box = new byte[size];
-            Array.Copy(header, box, headerLen);
-            if (!ReadExactly(input, box.AsSpan(headerLen))) return;
-
             switch (type)
             {
                 case "ftyp":
@@ -58,6 +41,29 @@ internal static class Fmp4Splitter
                     break;
             }
         }
+    }
+
+    /// <summary>Reads the next box whole, header included; null when the stream ends or isn't MP4.</summary>
+    /// <param name="header">Scratch space for the box header (16 bytes).</param>
+    private static byte[]? ReadBox(Stream input, byte[] header, out string type)
+    {
+        type = "";
+        if (!ReadExactly(input, header.AsSpan(0, 8))) return null;
+        long size = (uint)(header[0] << 24 | header[1] << 16 | header[2] << 8 | header[3]);
+        type = Encoding.ASCII.GetString(header, 4, 4);
+        int headerLen = 8;
+        if (size == 1)
+        {
+            // A 64-bit box size follows the type.
+            if (!ReadExactly(input, header.AsSpan(8, 8))) return null;
+            size = 0;
+            for (int i = 8; i < 16; i++) size = size << 8 | header[i];
+            headerLen = 16;
+        }
+        if (size < headerLen || size > MaxBox) return null; // not a sane box: stop rather than misread
+        var box = new byte[size];
+        Array.Copy(header, box, headerLen);
+        return ReadExactly(input, box.AsSpan(headerLen)) ? box : null;
     }
 
     /// <summary>avc1.PPCCLL (profile, constraints, level) from the init segment's avcC box, for MediaSource.</summary>

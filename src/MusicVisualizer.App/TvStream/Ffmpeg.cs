@@ -35,7 +35,7 @@ public static class Ffmpeg
                 var p = Path.Combine(dir.Trim(), "ffmpeg.exe");
                 if (File.Exists(p)) return p;
             }
-            catch (ArgumentException) { }
+            catch (ArgumentException) { /* a malformed PATH entry: skip it */ }
         }
         // winget puts a link here; an app started before the install doesn't have it on PATH yet.
         var winget = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links", "ffmpeg.exe");
@@ -82,7 +82,7 @@ public static class Ffmpeg
             _ = p.StandardError.ReadToEndAsync(); // drained so it can't block; not waited on
             if (!p.WaitForExit(15000))
             {
-                try { p.Kill(); } catch { }
+                try { p.Kill(); } catch { /* it exited just now */ }
                 return false; // a hung driver counts as not working
             }
             return p.ExitCode == 0;
@@ -163,7 +163,7 @@ public static class Ffmpeg
         }
         finally
         {
-            try { File.Delete(tmp); } catch { }
+            try { File.Delete(tmp); } catch { /* a leftover temp file is harmless */ }
         }
     }
 

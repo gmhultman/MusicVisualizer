@@ -107,11 +107,11 @@ internal sealed class RainCat : IDisposable
         float x0 = x + s * 0.2f, y0 = b - s * 0.04f;
         float L(float a, float z) => a + (z - a) * p;
         float quiver = p * s * 0.01f * MathF.Sin(_time * 40f);
-        Tail(c, x0, y0,
-            L(x + s * 0.48f, x + s * 0.42f), L(b + s * 0.02f, b - s * 0.2f),
-            L(x + s * 0.64f, x + s * 0.4f + quiver), L(b - s * 0.04f - t * s * 0.15f, b - s * 0.6f),
-            L(x + s * 0.6f + t * s * 0.07f, x + s * 0.48f + quiver), L(b - s * 0.16f - t * s * 0.26f, b - s * 0.86f),
-            s * (0.085f + 0.03f * p), s * (0.03f + 0.03f * p), bulge: s * 0.07f * p);
+        var curve = new TailCurve(new(x0, y0),
+            new(L(x + s * 0.48f, x + s * 0.42f), L(b + s * 0.02f, b - s * 0.2f)),
+            new(L(x + s * 0.64f, x + s * 0.4f + quiver), L(b - s * 0.04f - t * s * 0.15f, b - s * 0.6f)),
+            new(L(x + s * 0.6f + t * s * 0.07f, x + s * 0.48f + quiver), L(b - s * 0.16f - t * s * 0.26f, b - s * 0.86f)));
+        Tail(c, curve, s * (0.085f + 0.03f * p), s * (0.03f + 0.03f * p), bulge: s * 0.07f * p);
 
         // Haunches and back.
         c.DrawOval(x - s * 0.16f, b - s * 0.12f, s * 0.15f, s * 0.12f, _fill);
@@ -146,17 +146,20 @@ internal sealed class RainCat : IDisposable
         }
     }
 
-    /// <summary>A tail along a cubic curve, thick at the base and thinner at the tip.</summary>
+    /// <summary>The control points of the tail's cubic curve, from its base to its tip.</summary>
+    private readonly record struct TailCurve(SKPoint P0, SKPoint P1, SKPoint P2, SKPoint P3);
+
+    /// <summary>A tail along a cubic curve, <paramref name="w0"/> thick at the base and <paramref name="w1"/> at the tip.</summary>
     /// <param name="bulge">Extra thickness in the middle (a bristling, bottlebrush tail).</param>
-    private void Tail(SKCanvas c, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float w0, float w1, float bulge = 0)
+    private void Tail(SKCanvas c, in TailCurve q, float w0, float w1, float bulge)
     {
         const int n = 14;
-        float px = x0, py = y0;
+        float px = q.P0.X, py = q.P0.Y;
         for (int i = 1; i <= n; i++)
         {
             float t = i / (float)n, u = 1 - t;
-            float x = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3;
-            float y = u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3;
+            float x = u * u * u * q.P0.X + 3 * u * u * t * q.P1.X + 3 * u * t * t * q.P2.X + t * t * t * q.P3.X;
+            float y = u * u * u * q.P0.Y + 3 * u * u * t * q.P1.Y + 3 * u * t * t * q.P2.Y + t * t * t * q.P3.Y;
             _stroke.StrokeWidth = w0 + (w1 - w0) * t + bulge * MathF.Sin(MathF.PI * MathF.Min(1, t * 1.15f));
             c.DrawLine(px, py, x, y, _stroke);
             px = x; py = y;

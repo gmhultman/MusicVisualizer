@@ -72,7 +72,7 @@ public readonly record struct SeasonState
 public static class SeasonClock
 {
     // Day-of-year for a (non-leap) month/day, counting Jan 1 as 0.
-    private static float D(int month, int day) => new DateTime(2001, month, day).DayOfYear - 1;
+    private static float D(int month, int day) => new DateOnly(2001, month, day).DayOfYear - 1;
 
     /// <summary>The day shown when a season is picked by hand: its most typical look.</summary>
     public static float OverrideDay(SeasonOverride season) => season switch

@@ -71,7 +71,7 @@ public sealed class TvSettings
             Normalize();
         }
         catch { /* unreadable: just drop it */ }
-        try { File.Delete(path); } catch { }
+        try { File.Delete(path); } catch { /* in use or read-only: harmless, it is only an old file */ }
         return true;
     }
 }

@@ -45,7 +45,7 @@ public sealed class AquariumVisualizer : IVisualizer
     private SKImage? _background;     // opaque mode: whole scene backdrop
     private SKImage? _floor;          // overlay mode: just the sand strip
     private float _floorTop;
-    private SKImage?[] _halo = new SKImage?[MaxJelly + 1];  // soft colored dots (jelly halos, chest glow) for when glow is off
+    private readonly SKImage?[] _halo = new SKImage?[MaxJelly + 1];  // soft colored dots (jelly halos, chest glow) for when glow is off
     private readonly SKPath _lidPath = new();
     private float _lidW;
 
@@ -63,7 +63,6 @@ public sealed class AquariumVisualizer : IVisualizer
     private readonly float[] _bSpeed = new float[MaxBig], _bPhase = new float[MaxBig], _bTail = new float[MaxBig], _bColorT = new float[MaxBig];
     private readonly FishKind[] _bKind = new FishKind[MaxBig];
     private readonly FishColors[] _bColors = new FishColors[MaxBig];
-    private readonly int[] _bOrder = new int[MaxBig];
 
     // Jellyfish
     private int _jellyCount;
@@ -177,7 +176,7 @@ public sealed class AquariumVisualizer : IVisualizer
         EnsureCreatures();
 
         UpdateSchool(frame, dt);
-        UpdateBigFish(frame, dt);
+        UpdateBigFish(dt);
         UpdateJellies(frame, dt);
         UpdateBubbles(frame, dt);
 
@@ -229,9 +228,9 @@ public sealed class AquariumVisualizer : IVisualizer
         _overlay = ctx.Overlay;
         _strip = _h < _w * 0.35f;
         _u = _strip ? _h * 2.4f : MathF.Min(_h, _w * 0.5625f);
-        _floorH = _strip ? _h * 0.16f : _overlay ? _h * 0.075f : _h * 0.14f;
+        _floorH = _h * ByLayout(0.16f, 0.075f, 0.14f);
         _floorY = _h - _floorH;
-        _swimTop = _strip ? _h * 0.1f : _overlay ? _h * 0.38f : _h * 0.1f;
+        _swimTop = _h * ByLayout(0.1f, 0.38f, 0.1f);
         _swimBottom = _floorY - (_strip ? _h * 0.08f : _u * 0.05f);
         _chestX = _w * (_strip ? 0.86f : 0.74f);
         _chestW = _strip ? MathF.Min(_u * 0.085f, _h * 0.32f) : _u * 0.085f;
@@ -250,10 +249,11 @@ public sealed class AquariumVisualizer : IVisualizer
         _theme = AquariumTheme.For(ctx.Palette);
         _background?.Dispose(); _background = null;
         _floor?.Dispose(); _floor = null;
+        var ground = new AquariumGround(w, h, _floorY, _floorH, _u, _chestX, _strip);
         if (_overlay)
-            _floor = AquariumPainter.PaintOverlayFloor(_theme, w, h, _floorY, _floorH, _u, _chestX, _strip, out _floorTop);
+            _floor = AquariumPainter.PaintOverlayFloor(_theme, ground, out _floorTop);
         else
-            _background = AquariumPainter.PaintBackground(_theme, w, h, _floorY, _floorH, _u, _chestX, _strip);
+            _background = AquariumPainter.PaintBackground(_theme, ground);
 
         // Fish colours.
         var p = ctx.Palette;
@@ -315,17 +315,13 @@ public sealed class AquariumVisualizer : IVisualizer
         {
             float x = _w * (i + 0.15f + 0.7f * (float)rng.NextDouble()) / kelp;
             if (MathF.Abs(x - _chestX) < _chestW * 0.9f) x = _chestX + MathF.Sign(x - _chestX + 0.01f) * _chestW * 1.1f;
-            float height = _strip ? h * (0.45f + 0.35f * (float)rng.NextDouble())
-                         : _overlay ? h * (0.13f + 0.15f * (float)rng.NextDouble())
-                         : h * (0.25f + 0.32f * (float)rng.NextDouble());
+            float height = h * (ByLayout(0.45f, 0.13f, 0.25f) + ByLayout(0.35f, 0.15f, 0.32f) * (float)rng.NextDouble());
             AddPlant(true, false, x, height, u * (0.016f + 0.01f * (float)rng.NextDouble()), rng);
         }
         for (int i = 0; i < grass && _plantCount < MaxPlants; i++)
         {
             float x = _w * (i + (float)rng.NextDouble()) / grass;
-            float height = _strip ? h * (0.22f + 0.2f * (float)rng.NextDouble())
-                         : _overlay ? h * (0.05f + 0.06f * (float)rng.NextDouble())
-                         : h * (0.07f + 0.09f * (float)rng.NextDouble());
+            float height = h * (ByLayout(0.22f, 0.05f, 0.07f) + ByLayout(0.2f, 0.06f, 0.09f) * (float)rng.NextDouble());
             AddPlant(false, false, x, height, u * 0.008f, rng);
         }
         // A few tufts in front of everything, near the bottom edge.
@@ -333,9 +329,7 @@ public sealed class AquariumVisualizer : IVisualizer
         for (int i = 0; i < front && _plantCount < MaxPlants; i++)
         {
             float x = _w * (i + 0.2f + 0.6f * (float)rng.NextDouble()) / front;
-            float height = _strip ? h * (0.25f + 0.15f * (float)rng.NextDouble())
-                         : _overlay ? h * (0.06f + 0.05f * (float)rng.NextDouble())
-                         : h * (0.1f + 0.08f * (float)rng.NextDouble());
+            float height = h * (ByLayout(0.25f, 0.06f, 0.1f) + ByLayout(0.15f, 0.05f, 0.08f) * (float)rng.NextDouble());
             AddPlant(false, true, x, height, u * 0.01f, rng);
         }
     }
@@ -376,7 +370,7 @@ public sealed class AquariumVisualizer : IVisualizer
         _schoolReady = true;
         _schoolKey = ((int)_w, (int)_h);
 
-        _schoolCount = _strip ? 26 : _overlay ? 30 : MaxSchool;
+        _schoolCount = ByLayout(26, 30, MaxSchool);
         float cx = _w * 0.4f, cy = (_swimTop + _swimBottom) / 2;
         for (int i = 0; i < _schoolCount; i++)
         {
@@ -415,12 +409,25 @@ public sealed class AquariumVisualizer : IVisualizer
         _bColorT[i] = (float)_rng.NextDouble();
         float band = _swimBottom - _swimTop;
         _by[i] = _swimTop + band * (0.15f + 0.7f * (float)_rng.NextDouble());
-        _bx[i] = initial ? _w * (0.1f + 0.8f * (float)_rng.NextDouble())
-                         : _bDir[i] > 0 ? -_bLen[i] * (1f + 2f * (float)_rng.NextDouble()) : _w + _bLen[i] * (1f + 2f * (float)_rng.NextDouble());
+        _bx[i] = initial ? _w * (0.1f + 0.8f * (float)_rng.NextDouble()) : OffscreenX(i);
         if (_cacheKey.palette != null) _bColors[i] = BigFishColors(_bKind[i], _bColorT[i]);
     }
 
     // ================================================================ creatures: update
+
+    /// <summary>Picks a value for the current layout: the overlay strip, the full-screen overlay or the window.</summary>
+    private T ByLayout<T>(T strip, T overlay, T window)
+    {
+        if (_strip) return strip;
+        return _overlay ? overlay : window;
+    }
+
+    /// <summary>A starting point for big fish <paramref name="i"/> just outside the side it swims in from.</summary>
+    private float OffscreenX(int i)
+    {
+        float gap = _bLen[i] * (1f + 2f * (float)_rng.NextDouble());
+        return _bDir[i] > 0 ? -gap : _w + gap;
+    }
 
     private void UpdateSchool(AudioFrame frame, float dt)
     {
@@ -437,19 +444,7 @@ public sealed class AquariumVisualizer : IVisualizer
         for (int i = 0; i < n; i++) { cx += _fx[i]; cy += _fy[i]; }
         cx /= n; cy /= n;
 
-        if (frame.Beat)
-        {
-            // Dart outward from the school's centre, a little forward.
-            float kick = u * (0.05f + 0.12f * frame.BeatStrength);
-            for (int i = 0; i < n; i++)
-            {
-                float dx = _fx[i] - cx, dy = _fy[i] - cy;
-                float d = MathF.Sqrt(dx * dx + dy * dy) + 1e-3f;
-                float sp = MathF.Sqrt(_fvx[i] * _fvx[i] + _fvy[i] * _fvy[i]) + 1e-3f;
-                _fvx[i] += dx / d * kick + _fvx[i] / sp * kick * 0.8f;
-                _fvy[i] += dy / d * kick * 0.6f + _fvy[i] / sp * kick * 0.8f;
-            }
-        }
+        if (frame.Beat) DartOutward(cx, cy, u * (0.05f + 0.12f * frame.BeatStrength));
 
         float r = u * 0.12f, r2 = r * r;
         float rs = u * 0.034f * (_strip ? 0.8f : 1f);
@@ -459,66 +454,27 @@ public sealed class AquariumVisualizer : IVisualizer
         for (int i = 0; i < n; i++)
         {
             float px = _fx[i], py = _fy[i];
-            float sx = 0, sy = 0, avx = 0, avy = 0, sepX = 0, sepY = 0;
-            int count = 0;
-            for (int j = 0; j < n; j++)
-            {
-                if (j == i) continue;
-                float dx = _fx[j] - px, dy = _fy[j] - py;
-                float d2 = dx * dx + dy * dy;
-                if (d2 > r2) continue;
-                count++;
-                sx += _fx[j]; sy += _fy[j];
-                avx += _fvx[j]; avy += _fvy[j];
-                float rsi = rs * _fSize[i];
-                if (d2 < rsi * rsi)
-                {
-                    float d = MathF.Sqrt(d2) + 1e-3f;
-                    float k = (1f - d / rsi) / d;
-                    sepX -= dx * k; sepY -= dy * k;
-                }
-            }
             float ax = 0, ay = 0;
-            if (count > 0)
-            {
-                ax += (sx / count - px) * 0.9f + (avx / count - _fvx[i]) * 1.6f;
-                ay += (sy / count - py) * 0.9f + (avy / count - _fvy[i]) * 1.6f;
-            }
+            var (sepX, sepY) = FollowNeighbours(i, r2, rs * _fSize[i], ref ax, ref ay);
             // Stay with the school as a whole: pulled back once outside its core.
-            {
-                float dx = cx - px, dy = cy - py;
-                float d = MathF.Sqrt(dx * dx + dy * dy) + 1e-3f;
-                float over = d - u * 0.07f;
-                if (over > 0) { ax += dx / d * over * 2.5f; ay += dy / d * over * 2.5f; }
-            }
+            float homeX = cx - px, homeY = cy - py;
+            float homeD = MathF.Sqrt(homeX * homeX + homeY * homeY) + 1e-3f;
+            float over = homeD - u * 0.07f;
+            if (over > 0) { ax += homeX / homeD * over * 2.5f; ay += homeY / homeD * over * 2.5f; }
             ax += sepX * u * 5f;
             ay += sepY * u * 5f;
             // Seek the wander point: steer toward a cruising velocity aimed at it (no spring overshoot).
-            {
-                float dx = tx - px, dy = (ty - py) * 1.3f;
-                float d = MathF.Sqrt(dx * dx + dy * dy) + 1e-3f;
-                float want = baseSpeed * MathF.Min(1f, d / (u * 0.25f));
-                float k = 1.2f + 0.4f * MathF.Sin(_fPhase[i] + _time * 0.5f);
-                ax += (dx / d * want - _fvx[i]) * k;
-                ay += (dy / d * want - _fvy[i]) * k;
-            }
+            float goalX = tx - px, goalY = (ty - py) * 1.3f;
+            float goalD = MathF.Sqrt(goalX * goalX + goalY * goalY) + 1e-3f;
+            float want = baseSpeed * MathF.Min(1f, goalD / (u * 0.25f));
+            float steer = 1.2f + 0.4f * MathF.Sin(_fPhase[i] + _time * 0.5f);
+            ax += (goalX / goalD * want - _fvx[i]) * steer;
+            ay += (goalY / goalD * want - _fvy[i]) * steer;
             // Individual wiggle so the school isn't rigid.
             ax += MathF.Sin(_time * 1.7f + _fPhase[i] * 3f) * u * 0.08f;
             ay += MathF.Cos(_time * 1.3f + _fPhase[i] * 2f) * u * 0.06f;
 
-            // Avoid the big fish.
-            for (int b = 0; b < _bigCount; b++)
-            {
-                float dx = px - _bx[b], dy = py - _by[b];
-                float rr = _bLen[b] * 0.9f;
-                float d2 = dx * dx + dy * dy;
-                if (d2 < rr * rr)
-                {
-                    float d = MathF.Sqrt(d2) + 1e-3f;
-                    float k = (1f - d / rr) * u * 3f / d;
-                    ax += dx * k; ay += dy * k;
-                }
-            }
+            AvoidBigFish(px, py, ref ax, ref ay);
 
             // Soft walls.
             if (py < _swimTop + wall) ay += (_swimTop + wall - py) * 6f;
@@ -533,7 +489,74 @@ public sealed class AquariumVisualizer : IVisualizer
             _fvx[i] = vx; _fvy[i] = vy;
             _fTail[i] += dt * (7f + 18f * lim / (u * 0.25f));
         }
-        for (int i = 0; i < n; i++)
+        MoveSchool(dt);
+    }
+
+    /// <summary>A beat: every fish darts away from the school's centre, a little forward.</summary>
+    private void DartOutward(float cx, float cy, float kick)
+    {
+        for (int i = 0; i < _schoolCount; i++)
+        {
+            float dx = _fx[i] - cx, dy = _fy[i] - cy;
+            float d = MathF.Sqrt(dx * dx + dy * dy) + 1e-3f;
+            float sp = MathF.Sqrt(_fvx[i] * _fvx[i] + _fvy[i] * _fvy[i]) + 1e-3f;
+            _fvx[i] += dx / d * kick + _fvx[i] / sp * kick * 0.8f;
+            _fvy[i] += dy / d * kick * 0.6f + _fvy[i] / sp * kick * 0.8f;
+        }
+    }
+
+    /// <summary>
+    /// Adds the pull of the school mates within reach of fish <paramref name="i"/>: toward their middle and along
+    /// with them. Returns the push away from those closer than <paramref name="near"/>.
+    /// </summary>
+    private (float X, float Y) FollowNeighbours(int i, float reachSq, float near, ref float ax, ref float ay)
+    {
+        float px = _fx[i], py = _fy[i];
+        float sx = 0, sy = 0, avx = 0, avy = 0, sepX = 0, sepY = 0;
+        int count = 0;
+        for (int j = 0; j < _schoolCount; j++)
+        {
+            if (j == i) continue;
+            float dx = _fx[j] - px, dy = _fy[j] - py;
+            float d2 = dx * dx + dy * dy;
+            if (d2 > reachSq) continue;
+            count++;
+            sx += _fx[j]; sy += _fy[j];
+            avx += _fvx[j]; avy += _fvy[j];
+            if (d2 < near * near)
+            {
+                float d = MathF.Sqrt(d2) + 1e-3f;
+                float k = (1f - d / near) / d;
+                sepX -= dx * k; sepY -= dy * k;
+            }
+        }
+        if (count > 0)
+        {
+            ax += (sx / count - px) * 0.9f + (avx / count - _fvx[i]) * 1.6f;
+            ay += (sy / count - py) * 0.9f + (avy / count - _fvy[i]) * 1.6f;
+        }
+        return (sepX, sepY);
+    }
+
+    private void AvoidBigFish(float px, float py, ref float ax, ref float ay)
+    {
+        for (int b = 0; b < _bigCount; b++)
+        {
+            float dx = px - _bx[b], dy = py - _by[b];
+            float rr = _bLen[b] * 0.9f;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < rr * rr)
+            {
+                float d = MathF.Sqrt(d2) + 1e-3f;
+                float k = (1f - d / rr) * _u * 3f / d;
+                ax += dx * k; ay += dy * k;
+            }
+        }
+    }
+
+    private void MoveSchool(float dt)
+    {
+        for (int i = 0; i < _schoolCount; i++)
         {
             _fx[i] += _fvx[i] * dt;
             _fy[i] += _fvy[i] * dt;
@@ -544,7 +567,7 @@ public sealed class AquariumVisualizer : IVisualizer
         }
     }
 
-    private void UpdateBigFish(AudioFrame frame, float dt)
+    private void UpdateBigFish(float dt)
     {
         for (int i = 0; i < _bigCount; i++)
         {
@@ -580,8 +603,7 @@ public sealed class AquariumVisualizer : IVisualizer
             float target = lo + (hi - lo) * (0.5f + 0.45f * MathF.Sin(_time * (0.05f + 0.02f * i) + i * 2.1f));
             float acc = (target - _jy[i]) * 0.25f - _jvy[i] * 0.9f - c * _u * 0.12f + _u * 0.015f;
             _jvy[i] += acc * dt;
-            _jy[i] += _jvy[i] * dt;
-            _jy[i] = Math.Clamp(_jy[i], _swimTop - band * 0.1f, _swimBottom);
+            _jy[i] = Math.Clamp(_jy[i] + _jvy[i] * dt, _swimTop - band * 0.1f, _swimBottom);
             _jx[i] += MathF.Sin(_time * 0.13f + i * 1.7f) * _u * 0.012f * dt;
         }
     }
@@ -666,10 +688,10 @@ public sealed class AquariumVisualizer : IVisualizer
             a = Math.Clamp(a, 0f, 1f) * 255f;
             for (int r = 0; r < 3; r++)
             {
-                float f = r == 0 ? 0 : r == 1 ? 0.4f : 1f;
+                float f = r switch { 0 => 0f, 1 => 0.4f, _ => 1f };
                 float y = r == 0 ? -2 : len * f;
                 float cx = x + skew * f, hw = tw + (bw - tw) * f;
-                byte alpha = (byte)(a * (r == 0 ? 1f : r == 1 ? 0.5f : 0f));
+                byte alpha = (byte)(a * r switch { 0 => 1f, 1 => 0.5f, _ => 0f });
                 _rayPos[v] = new SKPoint(cx - hw, y); _rayCol[v++] = light.WithAlpha(0);
                 _rayPos[v] = new SKPoint(cx, y); _rayCol[v++] = light.WithAlpha(alpha);
                 _rayPos[v] = new SKPoint(cx + hw, y); _rayCol[v++] = light.WithAlpha(0);
@@ -718,27 +740,18 @@ public sealed class AquariumVisualizer : IVisualizer
         {
             var col = _theme.Plants[k];
             if (front) col = ColorUtil.Darken(col, 0.25f);
-            if (!_leafPaths[k].IsEmpty)
-            {
-                _fill.Color = ColorUtil.Darken(col, 0.15f);
-                c.DrawPath(_leafPaths[k], _fill);
-            }
-            if (!_kelpPaths[k].IsEmpty)
-            {
-                _fill.Color = col;
-                c.DrawPath(_kelpPaths[k], _fill);
-            }
-            if (!_grassA[k].IsEmpty)
-            {
-                _fill.Color = col;
-                c.DrawPath(_grassA[k], _fill);
-            }
-            if (!_grassB[k].IsEmpty)
-            {
-                _fill.Color = ColorUtil.Mix(col, SKColors.White, 0.12f);
-                c.DrawPath(_grassB[k], _fill);
-            }
+            FillPath(c, _leafPaths[k], ColorUtil.Darken(col, 0.15f));
+            FillPath(c, _kelpPaths[k], col);
+            FillPath(c, _grassA[k], col);
+            FillPath(c, _grassB[k], ColorUtil.Mix(col, SKColors.White, 0.12f));
         }
+    }
+
+    private void FillPath(SKCanvas c, SKPath path, SKColor color)
+    {
+        if (path.IsEmpty) return;
+        _fill.Color = color;
+        c.DrawPath(path, _fill);
     }
 
     private void BuildKelp(int i, float sway, float current, int ci)
@@ -818,7 +831,7 @@ public sealed class AquariumVisualizer : IVisualizer
     private void DrawSchool(SKCanvas c, float scale)
     {
         float baseLen = _u * 0.03f;
-        float outline = _overlay ? 1.6f * scale : 0;
+        var paints = new FishPaints(_fill, _outline, _overlay ? 1.6f * scale : 0);
         for (int i = 0; i < _schoolCount; i++)
         {
             float vx = _fvx[i], vy = _fvy[i];
@@ -826,8 +839,8 @@ public sealed class AquariumVisualizer : IVisualizer
             float angle = vx >= 0 ? pitch : MathF.PI - pitch;
             float len = baseLen * _fSize[i];
             var kind = (i % 3 == 0) ? FishKind.Minnow : FishKind.Tetra;
-            FishPainter.Draw(c, FishShape.Get(kind), _fx[i], _fy[i], angle, len, MathF.Sin(_fTail[i]) * 0.38f,
-                             _schoolColors[i & 1], _fill, _outline, detail: len > 22f, outline);
+            var pose = new FishPose(_fx[i], _fy[i], angle, len, MathF.Sin(_fTail[i]) * 0.38f);
+            FishPainter.Draw(c, FishShape.Get(kind), pose, _schoolColors[i & 1], paints, detail: len > 22f);
         }
     }
 
@@ -835,88 +848,107 @@ public sealed class AquariumVisualizer : IVisualizer
     {
         // Smaller ones are drawn behind the kelp (far); the biggest pass in front of the school (near).
         float split = _u * 0.1f;
-        float outline = _overlay ? 2f * scale : 0;
+        var paints = new FishPaints(_fill, _outline, _overlay ? 2f * scale : 0);
         for (int i = 0; i < _bigCount; i++)
         {
             if ((_bLen[i] < split) != far) continue;
             float y = BigFishY(i, out float pitch);
             float angle = _bDir[i] > 0 ? pitch : MathF.PI - pitch;
-            FishPainter.Draw(c, FishShape.Get(_bKind[i]), _bx[i], y, angle, _bLen[i], MathF.Sin(_bTail[i]) * 0.3f,
-                             _bColors[i], _fill, _outline, detail: true, outline);
+            var pose = new FishPose(_bx[i], y, angle, _bLen[i], MathF.Sin(_bTail[i]) * 0.3f);
+            FishPainter.Draw(c, FishShape.Get(_bKind[i]), pose, _bColors[i], paints, detail: true);
         }
+    }
+
+    /// <summary>One jellyfish this frame; <paramref name="K"/> is how far its bell is contracted, 0..1.</summary>
+    private readonly record struct Jelly(float X, float Y, float R, float K, SKColor Color)
+    {
+        public float BellW => R * (1f - 0.22f * K);
+        public float BellH => R * 0.9f * (1f + 0.18f * K);
     }
 
     private void DrawJellies(in RenderContext ctx)
     {
-        var c = ctx.Canvas;
         for (int i = 0; i < _jellyCount; i++)
         {
             float natural = MathF.Pow(MathF.Max(0, MathF.Sin(_jPhase[i])), 4) * 0.35f;
-            float k = MathF.Max(_jc[i], natural);
-            float r = _jr[i];
-            float bw = r * (1f - 0.22f * k), bh = r * 0.9f * (1f + 0.18f * k);
-            float x = _jx[i], y = _jy[i];
-            var col = _jColor[i];
-
-            // Halo: on the glow layer when available, else a soft sprite.
-            if (ctx.GlowCanvas is { } g)
-            {
-                _fill.Color = col.WithAlpha((byte)(50 + 130 * k));
-                g.DrawCircle(x, y - bh * 0.4f, r * (1.1f + 0.3f * k), _fill);
-            }
-            else
-            {
-                float hr = r * (2.0f + 0.5f * k);
-                _sprite.Color = SKColors.White.WithAlpha((byte)(50 + 90 * k));
-                c.DrawImage(_halo[i]!, new SKRect(x - hr, y - bh * 0.4f - hr, x + hr, y - bh * 0.4f + hr), _sprite);
-            }
-
-            // Tentacles trail below, waving; they bunch up a little as the bell contracts.
-            _stroke.Color = col.WithAlpha(140);
-            _stroke.StrokeWidth = MathF.Max(1f, r * 0.035f);
-            float tlen = r * (2.1f - 0.4f * k);
-            for (int t = 0; t < 6; t++)
-            {
-                float tx0 = x + bw * (-0.8f + 1.6f * t / 5f);
-                _path.Reset();
-                _path.MoveTo(tx0, y);
-                for (int s = 1; s <= 7; s++)
-                {
-                    float f = s / 7f;
-                    float wave = MathF.Sin(_time * 2.4f + f * 5f + t * 1.3f + i) * r * 0.16f * f;
-                    _path.LineTo(tx0 + wave + (tx0 - x) * 0.2f * f, y + tlen * f);
-                }
-                c.DrawPath(_path, _stroke);
-            }
-            // Frilly oral arms.
-            _stroke.Color = ColorUtil.Mix(col, SKColors.White, 0.3f).WithAlpha(120);
-            _stroke.StrokeWidth = r * 0.12f;
-            for (int t = 0; t < 2; t++)
-            {
-                float tx0 = x + bw * (t == 0 ? -0.18f : 0.18f);
-                _path.Reset();
-                _path.MoveTo(tx0, y);
-                for (int s = 1; s <= 5; s++)
-                {
-                    float f = s / 5f;
-                    float wave = MathF.Sin(_time * 1.8f + f * 4f + t * 2f + i) * r * 0.12f;
-                    _path.LineTo(tx0 + wave, y + r * 1.2f * f);
-                }
-                c.DrawPath(_path, _stroke);
-            }
-
-            // Bell.
-            c.Save();
-            c.Translate(x, y);
-            c.Scale(bw, bh);
-            _fill.Color = col.WithAlpha((byte)(_overlay ? 170 : 120));
-            c.DrawPath(_jellyBell, _fill);
-            _fill.Color = ColorUtil.Mix(col, SKColors.White, 0.5f).WithAlpha(110);
-            c.DrawPath(_jellyInner, _fill);
-            _fill.Color = SKColors.White.WithAlpha(120);
-            c.DrawOval(-0.35f, -0.72f, 0.22f, 0.12f, _fill);
-            c.Restore();
+            var j = new Jelly(_jx[i], _jy[i], _jr[i], MathF.Max(_jc[i], natural), _jColor[i]);
+            DrawJellyHalo(ctx, j, _halo[i]!);
+            DrawTentacles(ctx.Canvas, j, i);
+            DrawOralArms(ctx.Canvas, j, i);
+            DrawBell(ctx.Canvas, j);
         }
+    }
+
+    /// <summary>Halo: on the glow layer when available, else a soft sprite.</summary>
+    private void DrawJellyHalo(in RenderContext ctx, in Jelly j, SKImage halo)
+    {
+        float x = j.X, y = j.Y, r = j.R, k = j.K, bh = j.BellH;
+        if (ctx.GlowCanvas is { } g)
+        {
+            _fill.Color = j.Color.WithAlpha((byte)(50 + 130 * k));
+            g.DrawCircle(x, y - bh * 0.4f, r * (1.1f + 0.3f * k), _fill);
+            return;
+        }
+        float hr = r * (2.0f + 0.5f * k);
+        _sprite.Color = SKColors.White.WithAlpha((byte)(50 + 90 * k));
+        ctx.Canvas.DrawImage(halo, new SKRect(x - hr, y - bh * 0.4f - hr, x + hr, y - bh * 0.4f + hr), _sprite);
+    }
+
+    /// <summary>Tentacles trail below, waving; they bunch up a little as the bell contracts.</summary>
+    private void DrawTentacles(SKCanvas c, in Jelly j, int i)
+    {
+        float x = j.X, y = j.Y, r = j.R, bw = j.BellW;
+        _stroke.Color = j.Color.WithAlpha(140);
+        _stroke.StrokeWidth = MathF.Max(1f, r * 0.035f);
+        float tlen = r * (2.1f - 0.4f * j.K);
+        for (int t = 0; t < 6; t++)
+        {
+            float tx0 = x + bw * (-0.8f + 1.6f * t / 5f);
+            _path.Reset();
+            _path.MoveTo(tx0, y);
+            for (int s = 1; s <= 7; s++)
+            {
+                float f = s / 7f;
+                float wave = MathF.Sin(_time * 2.4f + f * 5f + t * 1.3f + i) * r * 0.16f * f;
+                _path.LineTo(tx0 + wave + (tx0 - x) * 0.2f * f, y + tlen * f);
+            }
+            c.DrawPath(_path, _stroke);
+        }
+    }
+
+    /// <summary>Two frilly arms hanging from the middle of the bell.</summary>
+    private void DrawOralArms(SKCanvas c, in Jelly j, int i)
+    {
+        float x = j.X, y = j.Y, r = j.R, bw = j.BellW;
+        _stroke.Color = ColorUtil.Mix(j.Color, SKColors.White, 0.3f).WithAlpha(120);
+        _stroke.StrokeWidth = r * 0.12f;
+        for (int t = 0; t < 2; t++)
+        {
+            float tx0 = x + bw * (t == 0 ? -0.18f : 0.18f);
+            _path.Reset();
+            _path.MoveTo(tx0, y);
+            for (int s = 1; s <= 5; s++)
+            {
+                float f = s / 5f;
+                float wave = MathF.Sin(_time * 1.8f + f * 4f + t * 2f + i) * r * 0.12f;
+                _path.LineTo(tx0 + wave, y + r * 1.2f * f);
+            }
+            c.DrawPath(_path, _stroke);
+        }
+    }
+
+    private void DrawBell(SKCanvas c, in Jelly j)
+    {
+        c.Save();
+        c.Translate(j.X, j.Y);
+        c.Scale(j.BellW, j.BellH);
+        _fill.Color = j.Color.WithAlpha((byte)(_overlay ? 170 : 120));
+        c.DrawPath(_jellyBell, _fill);
+        _fill.Color = ColorUtil.Mix(j.Color, SKColors.White, 0.5f).WithAlpha(110);
+        c.DrawPath(_jellyInner, _fill);
+        _fill.Color = SKColors.White.WithAlpha(120);
+        c.DrawOval(-0.35f, -0.72f, 0.22f, 0.12f, _fill);
+        c.Restore();
     }
 
     private void DrawChest(in RenderContext ctx)

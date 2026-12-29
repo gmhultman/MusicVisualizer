@@ -67,14 +67,31 @@ internal sealed class RainGlass : IDisposable
         else if (L.Glass != _area) Rescale(L);
         if (!_seeded) Seed(f);
 
-        float dt = f.Dt;
-        float u = L.Unit;
-        float rSlide = u * 0.009f;
-        var rng = f.Rng;
-        var w = f.Weather;
+        LandDrops(f);
+        if (f.Hat) Splash(f);
+        if (f.Weather.ThunderJolt) KnockLoose(L.Unit);
+        SlideDrops(f);
+        Merge(f.Mid);
+        WipeBeads();
+        FadeBeadsAndSplashes(f.Dt);
 
-        // ---- new drops land
-        _spawnDebt += (1.5f + 38f * f.Intensity) * dt * (L.Overlay ? 0.6f : 1f) * (L.Strip ? 0.6f : 1f);
+        // Fog and the doodle (window mode only).
+        if (L.Overlay) return;
+        float quietTarget = f.QuietFor > 3f ? 1f : 0f;
+        _fogQuiet += (quietTarget - _fogQuiet) * (1 - MathF.Exp(-f.Dt / (quietTarget > _fogQuiet ? 3f : 1.5f)));
+        _doodle.Update(f, _fogQuiet, _drops);
+    }
+
+    /// <summary>Drops bigger than this start to slide.</summary>
+    private static float SlideRadius(float unit) => unit * 0.009f;
+
+    /// <summary>New drops land, more of them the harder it rains.</summary>
+    private void LandDrops(in RainFrame f)
+    {
+        var L = f.L;
+        float u = L.Unit;
+        var rng = f.Rng;
+        _spawnDebt += (1.5f + 38f * f.Intensity) * f.Dt * (L.Overlay ? 0.6f : 1f) * (L.Strip ? 0.6f : 1f);
         while (_spawnDebt >= 1)
         {
             _spawnDebt -= 1;
@@ -87,37 +104,43 @@ internal sealed class RainGlass : IDisposable
             // Tiny spray beads around a landing drop.
             if (rng.NextDouble() < 0.5) AddBead(_drops.X[i] + r * 2f * ((float)rng.NextDouble() - 0.5f), _drops.Y[i] + r * 2f * ((float)rng.NextDouble() - 0.5f), r * 0.3f, 6f + 6f * (float)rng.NextDouble());
         }
+    }
 
-        // ---- splashes on hi-hats / treble onsets
-        if (f.Hat)
+    /// <summary>Splashes on hi-hats / treble onsets.</summary>
+    private void Splash(in RainFrame f)
+    {
+        float u = f.L.Unit;
+        var rng = f.Rng;
+        int n = 3 + rng.Next(6);
+        for (int k = 0; k < n; k++)
         {
-            int n = 3 + rng.Next(6);
-            for (int k = 0; k < n; k++)
-            {
-                float x = _area.Left + (float)rng.NextDouble() * _area.Width, y = _area.Top + (float)rng.NextDouble() * _area.Height;
-                int s = _splashes.Add(x, y, u * (0.008f + 0.008f * (float)rng.NextDouble()));
-                if (s >= 0) _splashes.Life[s] = 0.15f;
-                AddBead(x, y, u * 0.0025f, 4f + 4f * (float)rng.NextDouble());
-            }
+            float x = _area.Left + (float)rng.NextDouble() * _area.Width, y = _area.Top + (float)rng.NextDouble() * _area.Height;
+            int s = _splashes.Add(x, y, u * (0.008f + 0.008f * (float)rng.NextDouble()));
+            if (s >= 0) _splashes.Life[s] = 0.15f;
+            AddBead(x, y, u * 0.0025f, 4f + 4f * (float)rng.NextDouble());
         }
+    }
 
-        // ---- thunder knocks heavy drops loose
-        if (w.ThunderJolt)
-            for (int i = 0; i < _drops.Count; i++)
-                if (_drops.R[i] > rSlide * 0.6f) { _drops.Slide[i] = 1; _drops.Stall[i] = 0; _drops.Vy[i] = u * 0.12f; }
+    /// <summary>Thunder knocks heavy drops loose.</summary>
+    private void KnockLoose(float u)
+    {
+        float heavy = SlideRadius(u) * 0.6f;
+        for (int i = 0; i < _drops.Count; i++)
+            if (_drops.R[i] > heavy) { _drops.Slide[i] = 1; _drops.Stall[i] = 0; _drops.Vy[i] = u * 0.12f; }
+    }
 
-        // ---- sliding: accelerate, catch and stall, wander a little, leave a trail
-        float mid = f.Mid;
-        float accelK = u * 0.5f * (0.6f + 1.2f * mid);
-        float vMax = u * 0.35f;
-        float stallRate = 1.6f * (1.3f - mid);
+    /// <summary>Big drops slide down the glass; small ones stay put and dry up. Finds the drop for the cat to watch.</summary>
+    private void SlideDrops(in RainFrame f)
+    {
+        float dt = f.Dt, u = f.L.Unit;
+        float rSlide = SlideRadius(u);
         float lowestY = float.MinValue;
         WatchX = float.NaN;
         for (int i = _drops.Count - 1; i >= 0; i--)
         {
             _drops.Age[i] += dt;
             float r = _drops.R[i];
-            if (_drops.Slide[i] == 0 && r > rSlide) { _drops.Slide[i] = 1; _drops.Stall[i] = 0.2f * (float)rng.NextDouble(); }
+            if (_drops.Slide[i] == 0 && r > rSlide) { _drops.Slide[i] = 1; _drops.Stall[i] = 0.2f * (float)f.Rng.NextDouble(); }
             if (_drops.Slide[i] == 0)
             {
                 // Still drops slowly evaporate, so the glass never fills up with drops that can't move.
@@ -126,37 +149,47 @@ internal sealed class RainGlass : IDisposable
                 continue;
             }
 
-            if (_drops.Stall[i] > 0)
-            {
-                _drops.Stall[i] -= dt;
-                _drops.Vy[i] *= MathF.Exp(-dt / 0.04f);
-            }
-            else
-            {
-                _drops.Vy[i] = MathF.Min(vMax, _drops.Vy[i] + accelK * (r / rSlide) * dt);
-                if (rng.NextDouble() < stallRate * dt) _drops.Stall[i] = (0.05f + 0.35f * (float)rng.NextDouble()) * (1.2f - mid);
-            }
-            float dy = _drops.Vy[i] * dt;
-            _drops.Y[i] += dy;
-            _drops.X[i] += MathF.Sin(_drops.Y[i] / u * 35f + _drops.Seed[i]) * u * 0.02f * dt * (_drops.Vy[i] / vMax);
-
-            _drops.Trail[i] += dy;
-            if (_drops.Trail[i] > r * 2.5f)
-            {
-                _drops.Trail[i] = 0;
-                AddBead(_drops.X[i], _drops.Y[i] - r * 1.1f, r * (0.22f + 0.18f * (float)rng.NextDouble()), 5f + 4f * (float)rng.NextDouble());
-                _drops.R[i] = r * 0.985f;
-                if (_drops.R[i] < rSlide * 0.6f) _drops.Slide[i] = 0;
-            }
-
+            MoveDrop(i, r, f);
             if (_drops.Y[i] - r > _area.Bottom) { _drops.RemoveAt(i); continue; }
             if (_drops.Y[i] > lowestY && r > rSlide) { lowestY = _drops.Y[i]; WatchX = _drops.X[i]; }
         }
+    }
 
-        Merge(mid);
-        WipeBeads(dt);
+    /// <summary>One sliding drop: accelerate, catch and stall, wander a little, leave a trail.</summary>
+    private void MoveDrop(int i, float r, in RainFrame f)
+    {
+        float dt = f.Dt, u = f.L.Unit, mid = f.Mid;
+        var rng = f.Rng;
+        float rSlide = SlideRadius(u);
+        float vMax = u * 0.35f;
+        if (_drops.Stall[i] > 0)
+        {
+            _drops.Stall[i] -= dt;
+            _drops.Vy[i] *= MathF.Exp(-dt / 0.04f);
+        }
+        else
+        {
+            float accelK = u * 0.5f * (0.6f + 1.2f * mid);
+            float stallRate = 1.6f * (1.3f - mid);
+            _drops.Vy[i] = MathF.Min(vMax, _drops.Vy[i] + accelK * (r / rSlide) * dt);
+            if (rng.NextDouble() < stallRate * dt) _drops.Stall[i] = (0.05f + 0.35f * (float)rng.NextDouble()) * (1.2f - mid);
+        }
+        float dy = _drops.Vy[i] * dt;
+        _drops.Y[i] += dy;
+        _drops.X[i] += MathF.Sin(_drops.Y[i] / u * 35f + _drops.Seed[i]) * u * 0.02f * dt * (_drops.Vy[i] / vMax);
 
-        // ---- beads and splashes fade
+        _drops.Trail[i] += dy;
+        if (_drops.Trail[i] > r * 2.5f)
+        {
+            _drops.Trail[i] = 0;
+            AddBead(_drops.X[i], _drops.Y[i] - r * 1.1f, r * (0.22f + 0.18f * (float)rng.NextDouble()), 5f + 4f * (float)rng.NextDouble());
+            _drops.R[i] = r * 0.985f;
+            if (_drops.R[i] < rSlide * 0.6f) _drops.Slide[i] = 0;
+        }
+    }
+
+    private void FadeBeadsAndSplashes(float dt)
+    {
         for (int i = _beads.Count - 1; i >= 0; i--)
         {
             _beads.Age[i] += dt;
@@ -166,14 +199,6 @@ internal sealed class RainGlass : IDisposable
         {
             _splashes.Age[i] += dt;
             if (_splashes.Age[i] > _splashes.Life[i]) _splashes.RemoveAt(i);
-        }
-
-        // ---- fog and the doodle (window mode only)
-        if (!L.Overlay)
-        {
-            float quietTarget = f.QuietFor > 3f ? 1f : 0f;
-            _fogQuiet += (quietTarget - _fogQuiet) * (1 - MathF.Exp(-dt / (quietTarget > _fogQuiet ? 3f : 1.5f)));
-            _doodle.Update(f, _fogQuiet, _drops);
         }
     }
 
@@ -190,67 +215,75 @@ internal sealed class RainGlass : IDisposable
     {
         int n = _drops.Count;
         if (n < 2) return;
-        Array.Fill(_cellHead, -1);
-        for (int i = 0; i < n; i++)
-        {
-            int cx = Math.Clamp((int)((_drops.X[i] - _area.Left) / _cell), 0, _cols - 1);
-            int cy = Math.Clamp((int)((_drops.Y[i] - _area.Top) / _cell), 0, _rows - 1);
-            int c = cy * _cols + cx;
-            _next[i] = _cellHead[c];
-            _cellHead[c] = i;
-        }
+        FillGrid(n);
 
         float k = 0.75f + 0.15f * mid;
         bool any = false;
         for (int i = 0; i < n; i++)
-        {
-            if (_drops.R[i] <= 0) continue;
-            int cx = Math.Clamp((int)((_drops.X[i] - _area.Left) / _cell), 0, _cols - 1);
-            int cy = Math.Clamp((int)((_drops.Y[i] - _area.Top) / _cell), 0, _rows - 1);
-            for (int oy = -1; oy <= 1; oy++)
-            {
-                int yy = cy + oy;
-                if (yy < 0 || yy >= _rows) continue;
-                for (int ox = -1; ox <= 1; ox++)
-                {
-                    int xx = cx + ox;
-                    if (xx < 0 || xx >= _cols) continue;
-                    for (int j = _cellHead[yy * _cols + xx]; j >= 0; j = _next[j])
-                    {
-                        if (j <= i || _drops.R[j] <= 0) continue;
-                        float ri = _drops.R[i], rj = _drops.R[j];
-                        float dx = _drops.X[j] - _drops.X[i], dy = _drops.Y[j] - _drops.Y[i];
-                        float reach = (ri + rj) * k;
-                        if (dx * dx + dy * dy >= reach * reach) continue;
-                        // The bigger drop absorbs the smaller one, keeping most of its position and motion.
-                        int big = ri >= rj ? i : j, small = big == i ? j : i;
-                        float vb = _drops.R[big] * _drops.R[big] * _drops.R[big], vs = _drops.R[small] * _drops.R[small] * _drops.R[small];
-                        float t = vs / (vb + vs);
-                        _drops.X[big] += (_drops.X[small] - _drops.X[big]) * t;
-                        _drops.Y[big] = MathF.Max(_drops.Y[big], _drops.Y[small]);
-                        _drops.Vy[big] = MathF.Max(_drops.Vy[big], _drops.Vy[small]);
-                        _drops.R[big] = MergeRadius(ri, rj);
-                        _drops.R[small] = 0;
-                        any = true;
-                        if (big == j)
-                        {
-                            // Keep the survivor in slot i so the outer loop goes on checking it against the rest.
-                            _drops.X[i] = _drops.X[j]; _drops.Y[i] = _drops.Y[j]; _drops.R[i] = _drops.R[j];
-                            _drops.Vy[i] = _drops.Vy[j]; _drops.Slide[i] = _drops.Slide[j]; _drops.Stall[i] = _drops.Stall[j];
-                            _drops.Trail[i] = _drops.Trail[j]; _drops.Seed[i] = _drops.Seed[j];
-                            _drops.R[j] = 0;
-                        }
-                    }
-                }
-            }
-        }
+            if (_drops.R[i] > 0) any |= MergeNeighbours(i, k);
         if (!any) return;
         for (int i = _drops.Count - 1; i >= 0; i--)
             if (_drops.R[i] <= 0) _drops.RemoveAt(i);
     }
 
+    private int CellX(int i) => Math.Clamp((int)((_drops.X[i] - _area.Left) / _cell), 0, _cols - 1);
+    private int CellY(int i) => Math.Clamp((int)((_drops.Y[i] - _area.Top) / _cell), 0, _rows - 1);
+
+    /// <summary>Sorts the first <paramref name="n"/> drops into the grid cells (a linked list per cell).</summary>
+    private void FillGrid(int n)
+    {
+        Array.Fill(_cellHead, -1);
+        for (int i = 0; i < n; i++)
+        {
+            int c = CellY(i) * _cols + CellX(i);
+            _next[i] = _cellHead[c];
+            _cellHead[c] = i;
+        }
+    }
+
+    /// <summary>Joins drop <paramref name="i"/> with the later drops touching it in its own and the adjoining cells.</summary>
+    private bool MergeNeighbours(int i, float k)
+    {
+        int cx = CellX(i), cy = CellY(i);
+        int x0 = Math.Max(0, cx - 1), x1 = Math.Min(_cols - 1, cx + 1);
+        int y0 = Math.Max(0, cy - 1), y1 = Math.Min(_rows - 1, cy + 1);
+        bool any = false;
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                for (int j = _cellHead[y * _cols + x]; j >= 0; j = _next[j])
+                    if (j > i && _drops.R[j] > 0) any |= TryMerge(i, j, k);
+        return any;
+    }
+
+    /// <summary>Joins two drops if they touch. The result is always in slot <paramref name="i"/>; the other gets radius 0.</summary>
+    private bool TryMerge(int i, int j, float k)
+    {
+        float ri = _drops.R[i], rj = _drops.R[j];
+        float dx = _drops.X[j] - _drops.X[i], dy = _drops.Y[j] - _drops.Y[i];
+        float reach = (ri + rj) * k;
+        if (dx * dx + dy * dy >= reach * reach) return false;
+        // The bigger drop absorbs the smaller one, keeping most of its position and motion.
+        int big = ri >= rj ? i : j, small = big == i ? j : i;
+        float vb = _drops.R[big] * _drops.R[big] * _drops.R[big], vs = _drops.R[small] * _drops.R[small] * _drops.R[small];
+        float t = vs / (vb + vs);
+        _drops.X[big] += (_drops.X[small] - _drops.X[big]) * t;
+        _drops.Y[big] = MathF.Max(_drops.Y[big], _drops.Y[small]);
+        _drops.Vy[big] = MathF.Max(_drops.Vy[big], _drops.Vy[small]);
+        _drops.R[big] = MergeRadius(ri, rj);
+        _drops.R[small] = 0;
+        if (big == j)
+        {
+            // Keep the survivor in slot i so the outer loop goes on checking it against the rest.
+            _drops.X[i] = _drops.X[j]; _drops.Y[i] = _drops.Y[j]; _drops.R[i] = _drops.R[j];
+            _drops.Vy[i] = _drops.Vy[j]; _drops.Slide[i] = _drops.Slide[j]; _drops.Stall[i] = _drops.Stall[j];
+            _drops.Trail[i] = _drops.Trail[j]; _drops.Seed[i] = _drops.Seed[j];
+            _drops.R[j] = 0;
+        }
+        return true;
+    }
+
     /// <summary>A sliding drop sweeps up the beads in its path.</summary>
-    private void WipeBeads(float dt)
+    private void WipeBeads()
     {
         for (int d = 0; d < _drops.Count; d++)
         {
@@ -330,28 +363,43 @@ internal sealed class RainGlass : IDisposable
         var L = f.L;
         var c = f.Ctx.Canvas;
         if (atlas.Image == null) return;
-        bool ov = L.Overlay;
+        // Drops take on the colours behind them, except over the desktop.
+        var behind = L.Overlay ? null : backdrop;
         float shake = f.Weather.ThunderShake * L.Unit * 0.0015f;
+
+        if (!L.Overlay) { c.Save(); c.ClipRect(L.Glass); }
+
+        BatchBeads(f, atlas, behind, shake);
+        _beadBatch.Draw(c, atlas.Image, _spritePaint);
+        BatchDrops(f, atlas, behind, shake);
+        _dropBatch.Draw(c, atlas.Image, _spritePaint);
+
+        if (L.Overlay) return;
+        DrawFog(f);
+        if (backdrop?.Composite is { } comp) _doodle.Draw(f, comp, _wipe);
+        c.Restore();
+    }
+
+    /// <summary>The colour of the scene behind the glass at <paramref name="x"/>; white without a backdrop.</summary>
+    private SKColor TintAt(float x, RainBackdrop? behind)
+    {
+        if (behind == null) return SKColors.White;
+        int col = Math.Clamp((int)((x - _area.Left) / _area.Width * RainBackdrop.TintColumns), 0, RainBackdrop.TintColumns - 1);
+        return behind.Tint[col];
+    }
+
+    /// <summary>Beads and splashes.</summary>
+    private void BatchBeads(in RainFrame f, RainAtlas atlas, RainBackdrop? behind, float shake)
+    {
         float t = f.Time;
-
-        SKColor TintAt(float x)
-        {
-            if (ov || backdrop == null) return SKColors.White;
-            int col = Math.Clamp((int)((x - _area.Left) / _area.Width * RainBackdrop.TintColumns), 0, RainBackdrop.TintColumns - 1);
-            return backdrop.Tint[col];
-        }
-
-        if (!ov) { c.Save(); c.ClipRect(L.Glass); }
-
-        // Beads and splashes.
         _beadBatch.Clear();
-        var beadSprite = ov ? atlas.BeadO : atlas.Bead;
+        var beadSprite = f.L.Overlay ? atlas.BeadO : atlas.Bead;
         for (int i = 0; i < _beads.Count; i++)
         {
             float fade = _beads.Life[i] > 0 ? Math.Clamp((_beads.Life[i] - _beads.Age[i]) / 1.5f, 0f, 1f) : 1f;
             float jx = shake * MathF.Sin(t * 53f + i), jy = shake * MathF.Cos(t * 47f + i * 1.3f);
             _beadBatch.Add(beadSprite, _beads.X[i] + jx, _beads.Y[i] + jy, 2 * _beads.R[i] / beadSprite.Width,
-                TintAt(_beads.X[i]).WithAlpha((byte)(220 * fade)));
+                TintAt(_beads.X[i], behind).WithAlpha((byte)(220 * fade)));
         }
         for (int i = 0; i < _splashes.Count; i++)
         {
@@ -359,18 +407,20 @@ internal sealed class RainGlass : IDisposable
             _beadBatch.Add(atlas.Splash, _splashes.X[i], _splashes.Y[i], 2 * _splashes.R[i] * (0.5f + p) / atlas.Splash.Width,
                 SKColors.White.WithAlpha((byte)(200 * (1 - p))));
         }
-        _beadBatch.Draw(c, atlas.Image, _spritePaint);
+    }
 
-        // Drops.
+    private void BatchDrops(in RainFrame f, RainAtlas atlas, RainBackdrop? behind, float shake)
+    {
+        float t = f.Time, moving = f.L.Unit * 0.02f;
         _dropBatch.Clear();
-        var round = ov ? atlas.DropO : atlas.Drop;
-        var slide = ov ? atlas.DropSlideO : atlas.DropSlide;
+        var round = f.L.Overlay ? atlas.DropO : atlas.Drop;
+        var slide = f.L.Overlay ? atlas.DropSlideO : atlas.DropSlide;
         for (int i = 0; i < _drops.Count; i++)
         {
             float r = _drops.R[i];
             float jx = shake * MathF.Sin(t * 41f + i * 0.7f), jy = shake * MathF.Cos(t * 37f + i);
-            var tint = TintAt(_drops.X[i]);
-            if (_drops.Slide[i] == 1 && _drops.Stall[i] <= 0 && _drops.Vy[i] > L.Unit * 0.02f)
+            var tint = TintAt(_drops.X[i], behind);
+            if (_drops.Slide[i] == 1 && _drops.Stall[i] <= 0 && _drops.Vy[i] > moving)
             {
                 // The round part of the sliding sprite sits at its bottom; shift so it lines up with the drop.
                 float sc = 2 * r / slide.Width;
@@ -379,14 +429,6 @@ internal sealed class RainGlass : IDisposable
             }
             else
                 _dropBatch.Add(round, _drops.X[i] + jx, _drops.Y[i] + jy, 2 * r / round.Width, tint);
-        }
-        _dropBatch.Draw(c, atlas.Image, _spritePaint);
-
-        if (!ov)
-        {
-            DrawFog(f);
-            if (backdrop?.Composite is { } comp) _doodle.Draw(f, comp, _wipe);
-            c.Restore();
         }
     }
 
@@ -424,7 +466,7 @@ internal sealed class RainGlass : IDisposable
             using var shader = SKShader.CreateRadialGradient(new SKPoint(w / 2f, h * 0.42f), MathF.Max(w, h) * 0.62f,
                 [fogColor.WithAlpha(0), fogColor.WithAlpha(0), fogColor.WithAlpha(110), fogColor.WithAlpha(190)],
                 [0f, 0.55f, 0.85f, 1f], SKShaderTileMode.Clamp,
-                SKMatrix.CreateScale(1f, h / (float)MathF.Max(w, h) * 1.25f, w / 2f, h * 0.42f));
+                SKMatrix.CreateScale(1f, h / MathF.Max(w, h) * 1.25f, w / 2f, h * 0.42f));
             using var p = new SKPaint { Shader = shader };
             c.DrawRect(0, 0, w, h, p);
             using var blur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, MathF.Max(w, h) * 0.03f);

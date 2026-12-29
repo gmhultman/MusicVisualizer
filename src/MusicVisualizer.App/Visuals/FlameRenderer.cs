@@ -2,6 +2,9 @@ using SkiaSharp;
 
 namespace MusicVisualizer.Visuals;
 
+/// <summary>One flame's shape. <paramref name="Sway"/> moves the tip sideways; <paramref name="Wiggle"/> bends the middle.</summary>
+public readonly record struct Tongue(float X, float BaseY, float Width, float Height, float Sway, float Wiggle);
+
 /// <summary>
 /// Draws stylised flame "tongues" as layered vector shapes (outer → inner, cool → hot colours).
 /// Crisp at any size and cheap. Shared by the Fire and Fireplace visualizers.
@@ -52,24 +55,23 @@ public sealed class FlameRenderer
         _glow.Color = palette.Sample(0.4f).WithAlpha(A(0.45f));
     }
 
-    /// <summary>One flame. <paramref name="sway"/> moves the tip sideways; <paramref name="wiggle"/> bends the middle.
+    /// <summary>One flame.
     /// <paramref name="glowCanvas"/> (the low-res glow layer, if on) gets a blurred halo.
     /// <paramref name="layers"/> &lt; 3 skips the inner layers (for flames mostly hidden behind others).</summary>
-    public void DrawTongue(SKCanvas canvas, float cx, float baseY, float width, float height, float sway, float wiggle,
-                           SKCanvas? glowCanvas = null, float scale = 1f, int layers = 3)
+    public void DrawTongue(SKCanvas canvas, in Tongue t, SKCanvas? glowCanvas = null, int layers = 3)
     {
-        if (height < 1f || width < 1f) return;
+        if (t.Height < 1f || t.Width < 1f) return;
 
         if (glowCanvas != null)
         {
-            BuildTongue(cx, baseY, width * 1.3f, height * 0.95f, sway * 0.7f, wiggle);
+            BuildTongue(t.X, t.BaseY, t.Width * 1.3f, t.Height * 0.95f, t.Sway * 0.7f, t.Wiggle);
             glowCanvas.DrawPath(_path, _glow);
         }
 
         for (int i = 0; i < Math.Min(layers, Layers.Length); i++)
         {
             var l = Layers[i];
-            BuildTongue(cx, baseY, width * l.w, height * l.h, sway * l.s, wiggle * l.s);
+            BuildTongue(t.X, t.BaseY, t.Width * l.w, t.Height * l.h, t.Sway * l.s, t.Wiggle * l.s);
             canvas.DrawPath(_path, _layerPaint[i]);
         }
     }

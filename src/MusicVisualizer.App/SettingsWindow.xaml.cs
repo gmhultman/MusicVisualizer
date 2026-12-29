@@ -74,13 +74,16 @@ public partial class SettingsWindow : Window
         NavList.SelectedItem = item; // OnNavChanged swaps the visible page
     }
 
+    /// <summary>The page to open next time (the window is recreated each time, so it's kept in a static).</summary>
+    private static void RememberPage(string pageName) => _lastPage = pageName;
+
     private void OnNavChanged(object sender, SelectionChangedEventArgs e)
     {
         if (NavList.SelectedItem is not ListBoxItem selected) return;
         foreach (ListBoxItem item in NavList.Items)
             if (FindName((string)item.Tag) is FrameworkElement page)
                 page.Visibility = ReferenceEquals(item, selected) ? Visibility.Visible : Visibility.Collapsed;
-        _lastPage = (string)selected.Tag;
+        RememberPage((string)selected.Tag);
         PageScroller.ScrollToTop();
     }
 
@@ -147,7 +150,7 @@ public partial class SettingsWindow : Window
         {
             MicBox.Items.Clear();
             MicBox.Items.Add(new ComboBoxItem { Content = "Windows default microphone", Tag = null });
-            foreach (var mic in _app.Audio.ListMicrophones())
+            foreach (var mic in Audio.AudioEngine.ListMicrophones())
                 MicBox.Items.Add(new ComboBoxItem { Content = mic.Name, Tag = mic.Id });
             if (S.MicrophoneId != null && !MicBox.Items.Cast<ComboBoxItem>().Any(i => (string?)i.Tag == S.MicrophoneId))
                 MicBox.Items.Add(new ComboBoxItem { Content = "(Chosen microphone — not connected)", Tag = S.MicrophoneId });
@@ -310,9 +313,12 @@ public partial class SettingsWindow : Window
     private void ShowMinutes()
     {
         MinutesBox.Text = S.CycleMinutes.ToString("0.##", CultureInfo.CurrentCulture);
-        MinutesHint.Text = S.CycleMinutes < 1
-            ? $"minutes ({App.FormatMinutes(S.CycleMinutes)})"
-            : S.CycleMinutes == 1 ? "minute" : "minutes";
+        MinutesHint.Text = S.CycleMinutes switch
+        {
+            < 1 => $"minutes ({App.FormatMinutes(S.CycleMinutes)})",
+            1 => "minute",
+            _ => "minutes",
+        };
     }
 
     private void OnMinutesKeyDown(object sender, KeyEventArgs e)
@@ -339,7 +345,7 @@ public partial class SettingsWindow : Window
         if (TryParseNumber(text, out double minutes) && double.IsFinite(minutes))
         {
             minutes = Math.Clamp(minutes, AppSettings.MinCycleMinutes, AppSettings.MaxCycleMinutes);
-            if (minutes != S.CycleMinutes)
+            if (!FloatUtil.Same(minutes, S.CycleMinutes))
             {
                 S.CycleMinutes = minutes;
                 Apply();
@@ -618,7 +624,7 @@ public partial class SettingsWindow : Window
         try
         {
             TvBox.IsChecked = _app.TvStreaming;
-            var address = _app.TvStreaming ? _app.Tv?.Addresses.FirstOrDefault() : null;
+            var address = _app.TvStreaming ? _app.Tv?.GetAddresses().FirstOrDefault() : null;
             TvAddressBox.Text = address ?? (_app.TvStreaming ? "(this PC isn't on a network the TV can reach)" : "Turn on Stream to TV first");
             TvCopyButton.IsEnabled = address != null;
             TvStatusText.Text = _app.TvStatusText;
@@ -629,7 +635,7 @@ public partial class SettingsWindow : Window
     private void OnTvClick(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        _app.SetTvStreaming(TvBox.IsChecked == true);
+        _ = _app.SetTvStreamingAsync(TvBox.IsChecked == true);
         RefreshTv(); // shows the real state until streaming has started (or the download was declined)
     }
 
@@ -645,6 +651,6 @@ public partial class SettingsWindow : Window
         if (quality == S.Tv.Quality) return;
         S.Tv.Quality = quality;
         Apply();
-        _app.RestartTvStream(); // the new quality applies from the next start
+        _ = _app.RestartTvStreamAsync(); // the new quality applies from the next start
     }
 }

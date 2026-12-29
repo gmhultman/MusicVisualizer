@@ -106,7 +106,15 @@ internal sealed class RainBackdrop : IDisposable
             _batch.Add(atlas.Bokeh, _bx[i], _by[i], 2 * r / atlas.Bokeh.Width, _bColor[i].WithAlpha(a));
         }
 
-        // Now and then a car passes along the street: two headlights in, two tail lights out.
+        DriveCar(f, atlas);
+
+        _batch.Draw(c, atlas.Image, _plus);
+        if (f.Ctx.GlowCanvas is { } g) DrawBokehGlow(g, f);
+    }
+
+    /// <summary>Now and then a car passes along the street: two headlights in, two tail lights out.</summary>
+    private void DriveCar(in RainFrame f, RainAtlas atlas)
+    {
         _carWait -= f.Dt;
         if (!_carActive && _carWait <= 0)
         {
@@ -115,33 +123,31 @@ internal sealed class RainBackdrop : IDisposable
             _carX = _carDir > 0 ? f.L.Glass.Left - f.L.Unit * 0.1f : f.L.Glass.Right + f.L.Unit * 0.1f;
             _carWait = 20f + (float)f.Rng.NextDouble() * 20f;
         }
-        if (_carActive)
-        {
-            _carX += _carDir * f.L.Unit * 0.18f * f.Dt;
-            float r = f.L.Unit * 0.018f;
-            var head = new SKColor(255, 240, 210, 200);
-            var tail = new SKColor(255, 60, 50, 170);
-            float gap = f.L.Unit * 0.05f;
-            // Headlights lead, tail lights trail.
-            _batch.Add(atlas.Bokeh, _carX, _carY, 2 * r / atlas.Bokeh.Width, head);
-            _batch.Add(atlas.Bokeh, _carX - _carDir * gap * 0.35f, _carY + r * 0.2f, 2 * r * 0.9f / atlas.Bokeh.Width, head);
-            _batch.Add(atlas.Bokeh, _carX - _carDir * gap * 2.2f, _carY, 2 * r * 0.6f / atlas.Bokeh.Width, tail);
-            if ((_carDir > 0 && _carX > f.L.Glass.Right + f.L.Unit * 0.2f) || (_carDir < 0 && _carX < f.L.Glass.Left - f.L.Unit * 0.2f))
-                _carActive = false;
-        }
+        if (!_carActive) return;
 
-        _batch.Draw(c, atlas.Image, _plus);
-        if (f.Ctx.GlowCanvas is { } g)
+        _carX += _carDir * f.L.Unit * 0.18f * f.Dt;
+        float r = f.L.Unit * 0.018f;
+        var head = new SKColor(255, 240, 210, 200);
+        var tail = new SKColor(255, 60, 50, 170);
+        float gap = f.L.Unit * 0.05f;
+        // Headlights lead, tail lights trail.
+        _batch.Add(atlas.Bokeh, _carX, _carY, 2 * r / atlas.Bokeh.Width, head);
+        _batch.Add(atlas.Bokeh, _carX - _carDir * gap * 0.35f, _carY + r * 0.2f, 2 * r * 0.9f / atlas.Bokeh.Width, head);
+        _batch.Add(atlas.Bokeh, _carX - _carDir * gap * 2.2f, _carY, 2 * r * 0.6f / atlas.Bokeh.Width, tail);
+        if ((_carDir > 0 && _carX > f.L.Glass.Right + f.L.Unit * 0.2f) || (_carDir < 0 && _carX < f.L.Glass.Left - f.L.Unit * 0.2f))
+            _carActive = false;
+    }
+
+    private void DrawBokehGlow(SKCanvas g, in RainFrame f)
+    {
+        // The glow layer sits above the whole scene, so skip lights behind the cat (they'd haze over it).
+        var cat = RainCat.Bounds(f.L);
+        cat.Inflate(f.L.PropUnit * 0.06f, f.L.PropUnit * 0.06f);
+        for (int i = 0; i < _bokehCount; i += 2)
         {
-            // The glow layer sits above the whole scene, so skip lights behind the cat (they'd haze over it).
-            var cat = RainCat.Bounds(f.L);
-            cat.Inflate(f.L.PropUnit * 0.06f, f.L.PropUnit * 0.06f);
-            for (int i = 0; i < _bokehCount; i += 2)
-            {
-                if (!f.L.Overlay && cat.IntersectsWith(new SKRect(_bx[i] - _br[i] * 1.6f, _by[i] - _br[i] * 1.6f, _bx[i] + _br[i] * 1.6f, _by[i] + _br[i] * 1.6f))) continue;
-                _fill.Color = _bColor[i].WithAlpha((byte)(90 + 80 * f.Bass));
-                g.DrawCircle(_bx[i], _by[i], _br[i] * 1.6f, _fill);
-            }
+            if (!f.L.Overlay && cat.IntersectsWith(new SKRect(_bx[i] - _br[i] * 1.6f, _by[i] - _br[i] * 1.6f, _bx[i] + _br[i] * 1.6f, _by[i] + _br[i] * 1.6f))) continue;
+            _fill.Color = _bColor[i].WithAlpha((byte)(90 + 80 * f.Bass));
+            g.DrawCircle(_bx[i], _by[i], _br[i] * 1.6f, _fill);
         }
     }
 
@@ -152,14 +158,22 @@ internal sealed class RainBackdrop : IDisposable
         var area = L.Glass;
         if (!_streaksInit || area != _streakArea) InitStreaks(area, L.Unit, f.Rng);
 
-        int active = (int)(40 + 460 * f.Intensity);
-        if (L.Overlay) active = (int)(active * 0.6f);
-        float speedMul = 0.8f + 0.6f * f.Intensity;
         float slant = 0.12f + 0.1f * f.Intensity; // dx per dy
+        MoveStreaks(f, slant);
+        StrokeStreaks(f);
+    }
+
+    /// <summary>Moves the streaks and lays them out as line segments, far and near ones apart.</summary>
+    private void MoveStreaks(in RainFrame f, float slant)
+    {
+        var area = _streakArea;
+        int active = (int)(40 + 460 * f.Intensity);
+        if (f.L.Overlay) active = (int)(active * 0.6f);
+        active = Math.Min(active, MaxStreaks); // the rest keep their place and rejoin when the rain picks up
+        float speedMul = 0.8f + 0.6f * f.Intensity;
         int far = 0, near = 0;
-        for (int i = 0; i < MaxStreaks; i++)
+        for (int i = 0; i < active; i++)
         {
-            if (i >= active) continue; // resting streaks keep their place and rejoin when the rain picks up
             _sy[i] += _sv[i] * speedMul * f.Dt;
             _sx[i] += _sv[i] * speedMul * slant * f.Dt;
             if (_sy[i] - _sl[i] > area.Bottom || _sx[i] > area.Right + _sl[i])
@@ -176,7 +190,11 @@ internal sealed class RainBackdrop : IDisposable
         // Unused entries become zero-length lines (drawn as nothing).
         for (int i = far * 2; i < _farPts.Length; i++) _farPts[i] = new SKPoint(-100, -100);
         for (int i = near * 2; i < _nearPts.Length; i++) _nearPts[i] = new SKPoint(-100, -100);
+    }
 
+    private void StrokeStreaks(in RainFrame f)
+    {
+        var L = f.L;
         var c = f.Ctx.Canvas;
         float px = MathF.Max(1f, L.Unit * 0.0011f);
         if (L.Overlay)
@@ -245,6 +263,30 @@ internal sealed class RainBackdrop : IDisposable
 
     // ------------------------------------------------------------------ cached layers
 
+    /// <summary>A wide band of soft dark blobs, blurred once.</summary>
+    private SKImage PaintClouds(in RainLayout L, SKColor horizon)
+    {
+        var g = L.Glass;
+        // The band ends at the rooftops; blobs stay in its upper part so it fades out before the bottom.
+        int cw = (int)(L.W * 1.5f), ch = Math.Max(4, (int)(_skyBottom - (g.Top - g.Height * 0.05f)));
+        using var s = SKSurface.Create(new SKImageInfo(cw, ch, SKColorType.Bgra8888, SKAlphaType.Premul));
+        s.Canvas.Clear(SKColors.Transparent);
+        var rng = new Random(3);
+        using var blur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, L.Unit * 0.03f);
+        using var p = new SKPaint { IsAntialias = true, MaskFilter = blur };
+        for (int i = 0; i < 18; i++)
+        {
+            float x = (float)rng.NextDouble() * cw, y = ch * (0.15f + 0.4f * (float)rng.NextDouble());
+            float rx = L.Unit * (0.12f + 0.18f * (float)rng.NextDouble()), ry = rx * 0.35f;
+            p.Color = ColorUtil.Mix(new SKColor(28, 28, 44), horizon, 0.15f * (float)rng.NextDouble()).WithAlpha((byte)(120 + rng.Next(80)));
+            // Draw each blob twice, once shifted by the band width, so the band tiles seamlessly.
+            s.Canvas.DrawOval(x, y, rx, ry, p);
+            s.Canvas.DrawOval(x - cw, y, rx, ry, p);
+            s.Canvas.DrawOval(x + cw, y, rx, ry, p);
+        }
+        return s.Snapshot();
+    }
+
     private void Ensure(in RainLayout L, Palette palette)
     {
         if (_sky != null && _key == (L.W, L.H, palette) && _glass == L.Glass) return;
@@ -269,27 +311,7 @@ internal sealed class RainBackdrop : IDisposable
             _sky = s.Snapshot();
         }
 
-        // Clouds: a wide band of soft dark blobs, blurred once.
-        {
-            // The band ends at the rooftops; blobs stay in its upper part so it fades out before the bottom.
-            int cw = (int)(L.W * 1.5f), ch = Math.Max(4, (int)(_skyBottom - (g.Top - g.Height * 0.05f)));
-            using var s = SKSurface.Create(new SKImageInfo(cw, ch, SKColorType.Bgra8888, SKAlphaType.Premul));
-            s.Canvas.Clear(SKColors.Transparent);
-            var rng = new Random(3);
-            using var blur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, L.Unit * 0.03f);
-            using var p = new SKPaint { IsAntialias = true, MaskFilter = blur };
-            for (int i = 0; i < 18; i++)
-            {
-                float x = (float)rng.NextDouble() * cw, y = ch * (0.15f + 0.4f * (float)rng.NextDouble());
-                float rx = L.Unit * (0.12f + 0.18f * (float)rng.NextDouble()), ry = rx * 0.35f;
-                p.Color = ColorUtil.Mix(new SKColor(28, 28, 44), horizon, 0.15f * (float)rng.NextDouble()).WithAlpha((byte)(120 + rng.Next(80)));
-                // Draw each blob twice, once shifted by the band width, so the band tiles seamlessly.
-                s.Canvas.DrawOval(x, y, rx, ry, p);
-                s.Canvas.DrawOval(x - cw, y, rx, ry, p);
-                s.Canvas.DrawOval(x + cw, y, rx, ry, p);
-            }
-            _clouds = s.Snapshot();
-        }
+        _clouds = PaintClouds(L, horizon);
 
         _street = PaintStreet(L, palette, roof);
 
@@ -337,76 +359,107 @@ internal sealed class RainBackdrop : IDisposable
 
         using var p = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
         float ground = g.Top + g.Height * 0.78f; // where the houses stand / the wet road starts
-
-        // Wet road and pavement.
-        using (var shader = SKShader.CreateLinearGradient(new SKPoint(0, ground), new SKPoint(0, L.H),
-                   [new SKColor(26, 26, 38), new SKColor(14, 14, 22)], [0f, 1f], SKShaderTileMode.Clamp))
-        {
-            p.Shader = shader;
-            c.DrawRect(0, ground, L.W, L.H - ground, p);
-            p.Shader = null;
-        }
         _carY = ground + (g.Bottom - ground) * 0.45f;
 
-        // Houses across the street: gabled and flat roofs, a few chimneys, some lit windows.
+        PaintRoad(c, p, L, ground);
+
+        // Houses across the street.
+        var lights = new List<StreetLight>();
+        var plan = new StreetPlan(u, ground, palette, rng, lights);
         float x = g.Left - u * 0.05f;
-        var light = new List<(float X, float Y, float R, SKColor C)>();
         while (x < g.Right + u * 0.05f)
         {
             float hw = u * (0.16f + 0.14f * (float)rng.NextDouble());
             float top = roof + u * 0.08f * (float)rng.NextDouble();
-            var wall = new SKColor((byte)(30 + rng.Next(12)), (byte)(26 + rng.Next(10)), (byte)(38 + rng.Next(12)));
-            p.Color = wall;
-            c.DrawRect(x, top, hw, ground - top, p);
-            if (rng.Next(3) > 0)
-            {
-                using var gable = new SKPath();
-                gable.MoveTo(x - u * 0.01f, top);
-                gable.LineTo(x + hw / 2, top - hw * 0.32f);
-                gable.LineTo(x + hw + u * 0.01f, top);
-                gable.Close();
-                p.Color = ColorUtil.Darken(wall, 0.25f);
-                c.DrawPath(gable, p);
-            }
-            if (rng.Next(2) == 0)
-            {
-                p.Color = ColorUtil.Darken(wall, 0.15f);
-                c.DrawRect(x + hw * 0.7f, top - hw * 0.3f, hw * 0.08f, hw * 0.25f, p);
-            }
-            // Windows: two rows; some lit, tinted by the palette and warm white.
-            for (int row = 0; row < 2; row++)
-                for (int col = 0; col < 2; col++)
-                {
-                    float wx = x + hw * (0.22f + 0.38f * col), wy = top + (ground - top) * (0.18f + 0.42f * row);
-                    float ww = hw * 0.2f, wh = (ground - top) * 0.22f;
-                    bool lit = rng.NextDouble() < 0.4;
-                    var col2 = lit ? ColorUtil.Mix(new SKColor(255, 210, 140), palette.Sample((float)rng.NextDouble()), 0.35f)
-                                   : new SKColor(20, 20, 30);
-                    p.Color = col2;
-                    c.DrawRect(wx, wy, ww, wh, p);
-                    if (lit) light.Add((wx + ww / 2, wy + wh / 2, MathF.Max(ww, wh) * 0.75f, col2));
-                }
+            PaintHouse(c, p, x, top, hw, plan);
             x += hw + u * (0.01f + 0.03f * (float)rng.NextDouble());
         }
 
-        // A lamppost on our side of the street, its light pooling on the wet road.
+        lights.Insert(0, PaintLamppost(c, p, L, palette, roof, ground));
+        PaintReflections(c, p, lights, ground, u, rng);
+        c.Restore();
+
+        PlaceBokeh(lights, g, u, rng);
+        return s.Snapshot();
+    }
+
+    /// <summary>A light in the street: a lit window or the lamp.</summary>
+    private readonly record struct StreetLight(float X, float Y, float R, SKColor C);
+
+    /// <summary>What the houses share while the street is painted; each adds its lit windows to <paramref name="Lights"/>.</summary>
+    private readonly record struct StreetPlan(float Unit, float Ground, Palette Palette, Random Rng, List<StreetLight> Lights);
+
+    /// <summary>Wet road and pavement.</summary>
+    private static void PaintRoad(SKCanvas c, SKPaint p, in RainLayout L, float ground)
+    {
+        using var shader = SKShader.CreateLinearGradient(new SKPoint(0, ground), new SKPoint(0, L.H),
+            [new SKColor(26, 26, 38), new SKColor(14, 14, 22)], [0f, 1f], SKShaderTileMode.Clamp);
+        p.Shader = shader;
+        c.DrawRect(0, ground, L.W, L.H - ground, p);
+        p.Shader = null;
+    }
+
+    /// <summary>One house: a gabled or flat roof, perhaps a chimney, and four windows, some of them lit.</summary>
+    private static void PaintHouse(SKCanvas c, SKPaint p, float x, float top, float hw, in StreetPlan plan)
+    {
+        float u = plan.Unit, ground = plan.Ground;
+        var rng = plan.Rng;
+        var wall = new SKColor((byte)(30 + rng.Next(12)), (byte)(26 + rng.Next(10)), (byte)(38 + rng.Next(12)));
+        p.Color = wall;
+        c.DrawRect(x, top, hw, ground - top, p);
+        if (rng.Next(3) > 0)
+        {
+            using var gable = new SKPath();
+            gable.MoveTo(x - u * 0.01f, top);
+            gable.LineTo(x + hw / 2, top - hw * 0.32f);
+            gable.LineTo(x + hw + u * 0.01f, top);
+            gable.Close();
+            p.Color = ColorUtil.Darken(wall, 0.25f);
+            c.DrawPath(gable, p);
+        }
+        if (rng.Next(2) == 0)
+        {
+            p.Color = ColorUtil.Darken(wall, 0.15f);
+            c.DrawRect(x + hw * 0.7f, top - hw * 0.3f, hw * 0.08f, hw * 0.25f, p);
+        }
+        // Windows: two rows; some lit, tinted by the palette and warm white.
+        for (int row = 0; row < 2; row++)
+            for (int col = 0; col < 2; col++)
+            {
+                float wx = x + hw * (0.22f + 0.38f * col), wy = top + (ground - top) * (0.18f + 0.42f * row);
+                float ww = hw * 0.2f, wh = (ground - top) * 0.22f;
+                bool lit = rng.NextDouble() < 0.4;
+                var col2 = lit ? ColorUtil.Mix(new SKColor(255, 210, 140), plan.Palette.Sample((float)rng.NextDouble()), 0.35f)
+                               : new SKColor(20, 20, 30);
+                p.Color = col2;
+                c.DrawRect(wx, wy, ww, wh, p);
+                if (lit) plan.Lights.Add(new(wx + ww / 2, wy + wh / 2, MathF.Max(ww, wh) * 0.75f, col2));
+            }
+    }
+
+    /// <summary>A lamppost on our side of the street, its light pooling on the wet road.</summary>
+    private static StreetLight PaintLamppost(SKCanvas c, SKPaint p, in RainLayout L, Palette palette, float roof, float ground)
+    {
+        var g = L.Glass;
+        float u = L.Unit;
         float lampX = g.Left + g.Width * 0.3f, lampTop = roof + u * 0.02f;
         p.Color = new SKColor(18, 18, 24);
         c.DrawRect(lampX - u * 0.006f, lampTop, u * 0.012f, L.H - lampTop, p);
         var lampC = ColorUtil.Mix(new SKColor(255, 200, 120), palette.Sample(0.6f), 0.25f);
         p.Color = lampC;
         c.DrawOval(lampX, lampTop, u * 0.025f, u * 0.015f, p);
-        using (var pool = SKShader.CreateRadialGradient(new SKPoint(lampX, ground + u * 0.05f), u * 0.2f,
-                   [lampC.WithAlpha(120), lampC.WithAlpha(0)], [0f, 1f], SKShaderTileMode.Clamp))
-        {
-            p.Shader = pool;
-            c.DrawOval(lampX, ground + u * 0.05f, u * 0.22f, u * 0.05f, p);
-            p.Shader = null;
-        }
-        light.Insert(0, (lampX, lampTop, u * 0.05f, lampC));
+        using var pool = SKShader.CreateRadialGradient(new SKPoint(lampX, ground + u * 0.05f), u * 0.2f,
+            [lampC.WithAlpha(120), lampC.WithAlpha(0)], [0f, 1f], SKShaderTileMode.Clamp);
+        p.Shader = pool;
+        c.DrawOval(lampX, ground + u * 0.05f, u * 0.22f, u * 0.05f, p);
+        p.Shader = null;
+        return new StreetLight(lampX, lampTop, u * 0.05f, lampC);
+    }
 
-        // Reflections of the lights on the wet road: soft vertical smears.
-        foreach (var l in light)
+    /// <summary>Reflections of the lights on the wet road: soft vertical smears.</summary>
+    private static void PaintReflections(SKCanvas c, SKPaint p, List<StreetLight> lights, float ground, float u, Random rng)
+    {
+        foreach (var l in lights)
         {
             if (rng.NextDouble() < 0.5) continue;
             using var refl = SKShader.CreateLinearGradient(new SKPoint(0, ground), new SKPoint(0, ground + u * 0.12f),
@@ -415,10 +468,12 @@ internal sealed class RainBackdrop : IDisposable
             c.DrawRect(l.X - l.R * 0.4f, ground, l.R * 0.8f, u * 0.12f, p);
             p.Shader = null;
         }
-        c.Restore();
+    }
 
-        // Bokeh anchors: the brightest lights, bigger than the lights themselves (out of focus).
-        foreach (var l in light)
+    /// <summary>Bokeh anchors: the brightest lights, bigger than the lights themselves (out of focus).</summary>
+    private void PlaceBokeh(List<StreetLight> lights, SKRect g, float u, Random rng)
+    {
+        foreach (var l in lights)
         {
             if (_bokehCount >= MaxBokeh) break;
             if (l.Y > g.Bottom || l.X < g.Left || l.X > g.Right) continue;
@@ -428,7 +483,6 @@ internal sealed class RainBackdrop : IDisposable
             _bColor[i] = l.C;
             _bPhase[i] = (float)rng.NextDouble() * MathF.Tau;
         }
-        return s.Snapshot();
     }
 
     public void Dispose()

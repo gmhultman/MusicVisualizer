@@ -4,6 +4,20 @@ namespace MusicVisualizer.Visuals.Space;
 
 internal enum EnemyKind { Claw, Manta }
 
+/// <summary>Where a ship is and how it is turned.</summary>
+/// <param name="Size">Ship length in pixels.</param>
+/// <param name="Flip">
+/// Hero ships: width scale for banking and barrel rolls: 1 = flat, near 0 = on its side, negative = upside down.
+/// Enemies: which way they face: +1 nose right, -1 nose left (values in between squash through a turn).
+/// </param>
+internal readonly record struct ShipPose(float X, float Y, float Angle, float Size, float Flip);
+
+/// <param name="Thrust">0..1+, engine flame length/brightness.</param>
+/// <param name="Hit">0..1 white flash after taking a hit.</param>
+/// <param name="Charge">0..1 how bright the eye/core glows.</param>
+/// <param name="Alpha">0..1 opacity, for fading in.</param>
+internal readonly record struct EnemyLook(float Thrust, float Hit, float Charge, float Alpha);
+
 /// <summary>
 /// Vector art for the Space scene's ships, seen from above. Geometry is in units of the ship's length with the
 /// nose at +x (the canvas is transformed per ship), built once; colour shaders are rebuilt only when the palette
@@ -103,20 +117,31 @@ internal sealed class SpaceShips : IDisposable
             [SKColors.White, _enemyEngine, _enemyEngine.WithAlpha(0)], [0f, 0.25f, 1f], SKShaderTileMode.Clamp);
     }
 
+    /// <summary>Saves the canvas and moves it into ship units; the caller restores it.</summary>
+    private static void Place(SKCanvas c, in ShipPose pose, float scaleX, float scaleY)
+    {
+        c.Save();
+        c.Translate(pose.X, pose.Y);
+        c.RotateRadians(pose.Angle);
+        c.Scale(scaleX, scaleY);
+    }
+
+    /// <summary>Keeps a flip factor away from 0, where the ship would vanish.</summary>
+    private static float NotTooThin(float flip, float min)
+    {
+        if (MathF.Abs(flip) >= min) return flip;
+        return flip < 0 ? -min : min;
+    }
+
     // ------------------------------------------------------------------ hero
 
     /// <param name="thrust">0..1+, engine flame length/brightness.</param>
-    /// <param name="scaleY">Width scale for banking and barrel rolls: 1 = flat, near 0 = on its side, negative = upside down.</param>
     /// <param name="shield">0..1 shield flash after a hit.</param>
-    public void DrawHero(SKCanvas c, SKCanvas? g, float x, float y, float angle, float scaleY, float L, float thrust,
-                         float shield, float pxPerDip, bool overlay)
+    public void DrawHero(SKCanvas c, SKCanvas? g, in ShipPose pose, float thrust, float shield, float pxPerDip, bool overlay)
     {
-        float squash = MathF.Abs(scaleY) < 0.06f ? (scaleY < 0 ? -0.06f : 0.06f) : scaleY;
+        float L = pose.Size, squash = NotTooThin(pose.Flip, 0.06f);
         float unit = pxPerDip / L; // one DIP in ship units
-        c.Save();
-        c.Translate(x, y);
-        c.RotateRadians(angle);
-        c.Scale(L, L * squash);
+        Place(c, pose, L, L * squash);
 
         // Flames behind the hull.
         float flameLen = 0.16f + 0.42f * thrust;
@@ -187,10 +212,7 @@ internal sealed class SpaceShips : IDisposable
 
         if (g != null)
         {
-            g.Save();
-            g.Translate(x, y);
-            g.RotateRadians(angle);
-            g.Scale(L, L * squash);
+            Place(g, pose, L, L * squash);
             _fill.Color = _heroEngine.WithAlpha((byte)Math.Clamp(130 + 110 * thrust, 0, 255));
             g.DrawOval(new SKRect(-0.5f - flameLen * 1.1f, -0.13f, -0.38f, 0.13f), _fill);
             _fill.Color = HeroAccent.WithAlpha(160);
@@ -206,102 +228,112 @@ internal sealed class SpaceShips : IDisposable
 
     // ------------------------------------------------------------------ enemies
 
-    /// <param name="facing">+1 nose right, -1 nose left (values in between squash through a turn).</param>
-    /// <param name="hit">0..1 white flash after taking a hit.</param>
-    /// <param name="charge">0..1 how bright the eye/core glows.</param>
-    public void DrawEnemy(SKCanvas c, SKCanvas? g, EnemyKind kind, float x, float y, float angle, float facing,
-                          float size, float thrust, float hit, float charge, float alpha, float pxPerDip, bool overlay)
+    public void DrawEnemy(SKCanvas c, SKCanvas? g, EnemyKind kind, in ShipPose pose, in EnemyLook look, float pxPerDip, bool overlay)
     {
-        float unit = pxPerDip / size;
-        float fx = MathF.Abs(facing) < 0.08f ? 0.08f * MathF.Sign(facing == 0 ? 1 : facing) : facing;
-        var body = kind == EnemyKind.Claw ? ClawCore : MantaBody;
-        byte a = (byte)(255 * Math.Clamp(alpha, 0f, 1f));
+        bool claw = kind == EnemyKind.Claw;
+        float size = pose.Size, unit = pxPerDip / size;
+        float fx = NotTooThin(pose.Flip, 0.08f);
+        byte a = (byte)(255 * Math.Clamp(look.Alpha, 0f, 1f));
 
-        c.Save();
-        c.Translate(x, y);
-        c.RotateRadians(angle);
-        c.Scale(size * fx, size);
+        Place(c, pose, size * fx, size);
 
-        float flameLen = 0.12f + 0.3f * thrust;
-        foreach (var n in kind == EnemyKind.Claw ? ClawNozzles : MantaNozzles)
-            DrawFlame(c, n, flameLen, kind == EnemyKind.Claw ? 0.08f : 0.05f, _enemyFlame!);
+        float flameLen = 0.12f + 0.3f * look.Thrust;
+        foreach (var n in claw ? ClawNozzles : MantaNozzles)
+            DrawFlame(c, n, flameLen, claw ? 0.08f : 0.05f, _enemyFlame!);
 
         if (overlay)
         {
-            _stroke.Color = new SKColor(0, 0, 0, (byte)(90 * alpha));
+            _stroke.Color = new SKColor(0, 0, 0, (byte)(90 * look.Alpha));
             _stroke.StrokeWidth = 4.5f * unit;
-            c.DrawPath(body, _stroke);
-            if (kind == EnemyKind.Claw) c.DrawPath(ClawProngs, _stroke);
+            DrawSilhouette(c, claw, _stroke);
         }
 
         _fill.Color = SKColors.White.WithAlpha(a);
         _fill.Shader = _enemyHull;
         _stroke.Color = _enemyOutline.WithAlpha(a);
         _stroke.StrokeWidth = 1.6f * unit;
-        if (kind == EnemyKind.Claw)
-        {
-            c.DrawPath(ClawFins, _fill);
-            c.DrawPath(ClawProngs, _fill);
-            c.DrawPath(ClawCore, _fill);
-            _fill.Shader = null;
-            c.DrawPath(ClawFins, _stroke);
-            c.DrawPath(ClawProngs, _stroke);
-            c.DrawPath(ClawCore, _stroke);
-        }
-        else
-        {
-            c.DrawPath(MantaBody, _fill);
-            _fill.Shader = null;
-            c.DrawPath(MantaBody, _stroke);
-            _fill.Shader = _enemySpine;
-            c.DrawPath(MantaSpine, _fill);
-            _fill.Shader = null;
-            _stroke.StrokeWidth = 1.1f * unit;
-            c.DrawPath(MantaSpine, _stroke);
-        }
-
         // Glowing eye(s) in the enemy colour.
-        var eye = ColorUtil.Mix(EnemyColor, SKColors.White, 0.25f + 0.5f * charge).WithAlpha(a);
-        _fill.Color = eye;
-        if (kind == EnemyKind.Claw)
-        {
-            c.DrawCircle(0.1f, 0f, 0.058f, _fill);
-            _fill.Color = SKColors.White.WithAlpha(a);
-            c.DrawCircle(0.11f, 0f, 0.024f, _fill);
-            _fill.Color = eye;
-            foreach (var p in ClawGuns) c.DrawCircle(p.X - 0.02f, p.Y * 0.98f, 0.02f, _fill);
-        }
-        else
-        {
-            c.DrawPath(MantaEyes, _fill);
-        }
+        var eye = ColorUtil.Mix(EnemyColor, SKColors.White, 0.25f + 0.5f * look.Charge).WithAlpha(a);
+        if (claw) DrawClaw(c, eye);
+        else DrawManta(c, eye, unit);
 
-        if (hit > 0.01f)
+        if (look.Hit > 0.01f)
         {
-            _fill.Color = SKColors.White.WithAlpha((byte)(200 * hit * alpha));
-            c.DrawPath(body, _fill);
-            if (kind == EnemyKind.Claw) c.DrawPath(ClawProngs, _fill);
+            _fill.Color = SKColors.White.WithAlpha((byte)(200 * look.Hit * look.Alpha));
+            DrawSilhouette(c, claw, _fill);
         }
         c.Restore();
 
-        if (g != null)
+        if (g == null) return;
+        Place(g, pose, size * fx, size);
+        DrawEnemyGlow(g, claw, look, flameLen);
+        g.Restore();
+    }
+
+    private static void DrawSilhouette(SKCanvas c, bool claw, SKPaint paint)
+    {
+        c.DrawPath(claw ? ClawCore : MantaBody, paint);
+        if (claw) c.DrawPath(ClawProngs, paint);
+    }
+
+    /// <summary>Hull and eye; expects the hull fill and outline to be set up.</summary>
+    private void DrawClaw(SKCanvas c, SKColor eye)
+    {
+        c.DrawPath(ClawFins, _fill);
+        c.DrawPath(ClawProngs, _fill);
+        c.DrawPath(ClawCore, _fill);
+        _fill.Shader = null;
+        c.DrawPath(ClawFins, _stroke);
+        c.DrawPath(ClawProngs, _stroke);
+        c.DrawPath(ClawCore, _stroke);
+
+        _fill.Color = eye;
+        c.DrawCircle(0.1f, 0f, 0.058f, _fill);
+        _fill.Color = SKColors.White.WithAlpha(eye.Alpha);
+        c.DrawCircle(0.11f, 0f, 0.024f, _fill);
+        _fill.Color = eye;
+        foreach (var p in ClawGuns) c.DrawCircle(p.X - 0.02f, p.Y * 0.98f, 0.02f, _fill);
+    }
+
+    /// <inheritdoc cref="DrawClaw"/>
+    private void DrawManta(SKCanvas c, SKColor eye, float unit)
+    {
+        c.DrawPath(MantaBody, _fill);
+        _fill.Shader = null;
+        c.DrawPath(MantaBody, _stroke);
+        _fill.Shader = _enemySpine;
+        c.DrawPath(MantaSpine, _fill);
+        _fill.Shader = null;
+        _stroke.StrokeWidth = 1.1f * unit;
+        c.DrawPath(MantaSpine, _stroke);
+
+        _fill.Color = eye;
+        c.DrawPath(MantaEyes, _fill);
+    }
+
+    /// <summary>Engine, eyes and hit flash on the glow layer.</summary>
+    private void DrawEnemyGlow(SKCanvas g, bool claw, in EnemyLook look, float flameLen)
+    {
+        var engine = _enemyEngine.WithAlpha((byte)(Math.Clamp(110 + 120 * look.Thrust, 0, 255) * look.Alpha));
+        var eye = EnemyColor.WithAlpha((byte)((90 + 140 * look.Charge) * look.Alpha));
+        _fill.Color = engine;
+        if (claw)
         {
-            g.Save();
-            g.Translate(x, y);
-            g.RotateRadians(angle);
-            g.Scale(size * fx, size);
-            _fill.Color = _enemyEngine.WithAlpha((byte)(Math.Clamp(110 + 120 * thrust, 0, 255) * alpha));
-            if (kind == EnemyKind.Claw) g.DrawOval(new SKRect(-0.47f - flameLen, -0.1f, -0.38f, 0.1f), _fill);
-            else g.DrawOval(new SKRect(-0.45f - flameLen, -0.09f, -0.36f, 0.09f), _fill);
-            _fill.Color = EnemyColor.WithAlpha((byte)((90 + 140 * charge) * alpha));
-            if (kind == EnemyKind.Claw) g.DrawCircle(0.1f, 0, 0.14f, _fill);
-            else { g.DrawCircle(0.2f, -0.09f, 0.09f, _fill); g.DrawCircle(0.2f, 0.09f, 0.09f, _fill); }
-            if (hit > 0.01f)
-            {
-                _fill.Color = SKColors.White.WithAlpha((byte)(160 * hit * alpha));
-                g.DrawCircle(0, 0, 0.45f, _fill);
-            }
-            g.Restore();
+            g.DrawOval(new SKRect(-0.47f - flameLen, -0.1f, -0.38f, 0.1f), _fill);
+            _fill.Color = eye;
+            g.DrawCircle(0.1f, 0, 0.14f, _fill);
+        }
+        else
+        {
+            g.DrawOval(new SKRect(-0.45f - flameLen, -0.09f, -0.36f, 0.09f), _fill);
+            _fill.Color = eye;
+            g.DrawCircle(0.2f, -0.09f, 0.09f, _fill);
+            g.DrawCircle(0.2f, 0.09f, 0.09f, _fill);
+        }
+        if (look.Hit > 0.01f)
+        {
+            _fill.Color = SKColors.White.WithAlpha((byte)(160 * look.Hit * look.Alpha));
+            g.DrawCircle(0, 0, 0.45f, _fill);
         }
     }
 

@@ -51,15 +51,17 @@ internal sealed class SeasonsLandTree
 
     // ------------------------------------------------------------------ deciduous
 
-    public static SeasonsLandTree Deciduous(int seed)
-    {
-        var rng = new Random(seed);
-        float R() => (float)rng.NextDouble();
-        var segs = new List<Segment>();
-        var tips = new List<(float X, float Y, int Depth)>();
-        const int maxDepth = 6;
+    private const int MaxDepth = 6;
 
-        void Branch(float x, float y, float angle, float len, float width, int depth)
+    /// <summary>Grows a trunk, limbs and twigs from the ground up, before they're scaled to fit.</summary>
+    private sealed class Skeleton(Random rng)
+    {
+        public List<Segment> Segments { get; } = [];
+        public List<(float X, float Y, int Depth)> Tips { get; } = [];
+
+        private float R() => (float)rng.NextDouble();
+
+        public void Branch(float x, float y, float angle, float len, float width, int depth)
         {
             // A gentle kink halfway along, so limbs aren't ruler-straight.
             float a1 = angle + (R() - 0.5f) * 0.2f;
@@ -67,86 +69,105 @@ internal sealed class SeasonsLandTree
             float a2 = depth == 0 ? a1 : angle + (R() - 0.5f) * 0.25f; // the trunk stays straight
             float x1 = xm + MathF.Sin(a2) * len * 0.5f, y1 = ym - MathF.Cos(a2) * len * 0.5f;
             float wm = width * 0.88f, w1 = width * 0.76f;
-            segs.Add(new(x, y, xm, ym, width, wm, depth));
-            segs.Add(new(xm, ym, x1, y1, wm, w1, depth));
+            Segments.Add(new(x, y, xm, ym, width, wm, depth));
+            Segments.Add(new(xm, ym, x1, y1, wm, w1, depth));
 
-            if (depth >= maxDepth - 3) tips.Add((xm, ym, depth));
-            if (depth >= maxDepth)
+            if (depth >= MaxDepth - 3) Tips.Add((xm, ym, depth));
+            if (depth >= MaxDepth) Tips.Add((x1, y1, depth));
+            else if (depth == 0) SplitTrunk(x1, y1, a2, len, w1);
+            else Fork(x1, y1, a2, len, w1, depth);
+        }
+
+        /// <summary>The trunk carries a leader straight on and a few main limbs.</summary>
+        private void SplitTrunk(float x, float y, float angle, float len, float width)
+        {
+            int limbs = 3 + rng.Next(2);
+            Branch(x, y, angle * 0.5f + (R() - 0.5f) * 0.1f, len * 0.62f, width * 0.75f, 1);
+            for (int i = 0; i < limbs; i++)
             {
-                tips.Add((x1, y1, depth));
-                return;
+                float side = i % 2 == 0 ? -1 : 1;
+                float a = side * (0.45f + 0.35f * R());
+                float up = len * 0.25f * R();
+                Branch(x + MathF.Sin(angle) * up, y + up, a, len * (0.5f + 0.15f * R()), width * (0.55f + 0.1f * R()), 1);
             }
+        }
 
-            if (depth == 0)
-            {
-                // The trunk carries a leader straight on and a few main limbs.
-                int limbs = 3 + rng.Next(2);
-                Branch(x1, y1, a2 * 0.5f + (R() - 0.5f) * 0.1f, len * 0.62f, w1 * 0.75f, 1);
-                for (int i = 0; i < limbs; i++)
-                {
-                    float side = i % 2 == 0 ? -1 : 1;
-                    float a = side * (0.45f + 0.35f * R());
-                    float up = len * 0.25f * R();
-                    Branch(x1 + MathF.Sin(a2) * up, y1 + up, a, len * (0.5f + 0.15f * R()), w1 * (0.55f + 0.1f * R()), 1);
-                }
-                return;
-            }
-
+        /// <summary>A limb divides into two or three smaller ones.</summary>
+        private void Fork(float x, float y, float angle, float len, float width, int depth)
+        {
             int n = R() < 0.3f ? 3 : 2;
             float spread = 0.55f + 0.3f * R();
             for (int i = 0; i < n; i++)
             {
                 float t = i / (float)(n - 1) - 0.5f;
-                float a = a2 + t * spread + (R() - 0.5f) * 0.3f;
+                float a = angle + t * spread + (R() - 0.5f) * 0.3f;
                 // Pull back towards upright, keeping the crown rounded and tall.
                 a *= depth < 3 ? 0.86f : 0.95f;
                 float l = len * (0.7f + 0.14f * R());
-                Branch(x1, y1, a, l, w1 * (0.64f + 0.08f * R()), depth + 1);
+                Branch(x, y, a, l, width * (0.64f + 0.08f * R()), depth + 1);
             }
         }
+    }
 
-        Branch(0, 0, (R() - 0.5f) * 0.06f, 0.42f, 0.075f, 0);
+    public static SeasonsLandTree Deciduous(int seed)
+    {
+        var rng = new Random(seed);
+        var skeleton = new Skeleton(rng);
+        skeleton.Branch(0, 0, ((float)rng.NextDouble() - 0.5f) * 0.06f, 0.42f, 0.075f, 0);
 
         // Normalize: the crown reaches y = -0.93 (leaf clumps add a little more) and is no wider than ~0.8.
         float topY = 0, maxX = 0;
-        foreach (var sg in segs) topY = MathF.Min(topY, MathF.Min(sg.Y0, sg.Y1));
+        foreach (var sg in skeleton.Segments) topY = MathF.Min(topY, MathF.Min(sg.Y0, sg.Y1));
         float k = 0.93f / -topY;
-        foreach (var t in tips) maxX = MathF.Max(maxX, MathF.Abs(t.X * k));
+        foreach (var t in skeleton.Tips) maxX = MathF.Max(maxX, MathF.Abs(t.X * k));
         float kx = maxX > 0.36f ? 0.36f / maxX * k : k;
 
         var tree = new SeasonsLandTree { IsPine = false };
-        foreach (var sg in segs)
-        {
-            var seg = sg with { X0 = sg.X0 * kx, Y0 = sg.Y0 * k, X1 = sg.X1 * kx, Y1 = sg.Y1 * k, W0 = sg.W0 * k, W1 = sg.W1 * k };
-            AddTaper(tree.Wood, seg.X0, seg.Y0, seg.X1, seg.Y1, seg.W0, seg.W1);
-            // Snow along the upper side of the flatter limbs.
-            float dx = seg.X1 - seg.X0, dy = seg.Y1 - seg.Y0;
-            float len = MathF.Sqrt(dx * dx + dy * dy);
-            float flat = len > 0 ? MathF.Abs(dx) / len : 0;
-            if (seg.Depth >= 1 && flat > 0.25f)
-            {
-                float t0 = seg.W0 * (0.3f + 0.6f * flat), t1 = seg.W1 * (0.3f + 0.6f * flat);
-                AddSnowCap(tree.Snow, seg.X0, seg.Y0 - seg.W0 * 0.42f, seg.X1, seg.Y1 - seg.W1 * 0.42f, t0 + 0.002f, t1 + 0.0015f);
-            }
-        }
-        // Root flare.
-        float bw = 0.075f * k;
-        // (Wound like the limbs, right side first, so the overlap with the trunk doesn't cancel out.)
-        tree.Wood.MoveTo(bw * 1.2f, 0.004f);
-        tree.Wood.QuadTo(bw * 0.5f, -bw * 0.3f, bw * 0.4f, -bw * 2.6f);
-        tree.Wood.LineTo(-bw * 0.4f, -bw * 2.6f);
-        tree.Wood.QuadTo(-bw * 0.5f, -bw * 0.3f, -bw * 1.2f, 0.004f);
-        tree.Wood.Close();
+        foreach (var sg in skeleton.Segments)
+            tree.AddLimb(sg with { X0 = sg.X0 * kx, Y0 = sg.Y0 * k, X1 = sg.X1 * kx, Y1 = sg.Y1 * k, W0 = sg.W0 * k, W1 = sg.W1 * k });
+        tree.AddRootFlare(0.075f * k);
+        tree.GrowLeaves(rng, skeleton.Tips, kx, k);
+        tree.ComputeBounds();
+        return tree;
+    }
 
-        // Leaf clumps around the twig tips, plus darker masses inside the crown for depth.
+    private void AddLimb(in Segment seg)
+    {
+        AddTaper(Wood, seg.X0, seg.Y0, seg.X1, seg.Y1, seg.W0, seg.W1);
+        // Snow along the upper side of the flatter limbs.
+        float dx = seg.X1 - seg.X0, dy = seg.Y1 - seg.Y0;
+        float len = MathF.Sqrt(dx * dx + dy * dy);
+        float flat = len > 0 ? MathF.Abs(dx) / len : 0;
+        if (seg.Depth < 1 || flat <= 0.25f) return;
+        float t0 = seg.W0 * (0.3f + 0.6f * flat), t1 = seg.W1 * (0.3f + 0.6f * flat);
+        AddSnowCap(Snow, seg.X0, seg.Y0 - seg.W0 * 0.42f, seg.X1, seg.Y1 - seg.W1 * 0.42f, t0 + 0.002f, t1 + 0.0015f);
+    }
+
+    /// <summary>The trunk widening into the ground. Wound like the limbs, right side first, so the overlap with the
+    /// trunk doesn't cancel out.</summary>
+    private void AddRootFlare(float bw)
+    {
+        Wood.MoveTo(bw * 1.2f, 0.004f);
+        Wood.QuadTo(bw * 0.5f, -bw * 0.3f, bw * 0.4f, -bw * 2.6f);
+        Wood.LineTo(-bw * 0.4f, -bw * 2.6f);
+        Wood.QuadTo(-bw * 0.5f, -bw * 0.3f, -bw * 1.2f, 0.004f);
+        Wood.Close();
+    }
+
+    /// <summary>Leaf clumps around the twig tips, plus darker masses inside the crown for depth.</summary>
+    /// <param name="kx">Scale from the skeleton to the finished tree, sideways.</param>
+    /// <param name="k">The same, upwards.</param>
+    private void GrowLeaves(Random rng, List<(float X, float Y, int Depth)> tips, float kx, float k)
+    {
+        float R() => (float)rng.NextDouble();
         var clusters = new List<SeasonsLandLeafCluster>();
         float minY = 0, maxY = -1;
-        foreach (var t in tips) { minY = MathF.Min(minY, t.Y * k); maxY = MathF.Max(maxY, t.Y * k); }
+        foreach (float y in tips.Select(t => t.Y * k)) { minY = MathF.Min(minY, y); maxY = MathF.Max(maxY, y); }
         float cy = (minY + maxY) / 2, ry = MathF.Max(0.1f, (maxY - minY) / 2), rx = 0.36f;
-        tree.Crown = new SKRect(-rx, cy - ry, rx, cy + ry);
+        Crown = new SKRect(-rx, cy - ry, rx, cy + ry);
         foreach (var t in tips)
         {
-            int copies = t.Depth == maxDepth ? 3 : 2;
+            int copies = t.Depth == MaxDepth ? 3 : 2;
             for (int c = 0; c < copies; c++)
             {
                 float x = t.X * kx + (R() - 0.5f) * 0.08f, y = t.Y * k + (R() - 0.5f) * 0.07f;
@@ -174,9 +195,7 @@ internal sealed class SeasonsLandTree
             });
         }
         clusters.Sort((a, b) => a.Shade.CompareTo(b.Shade));
-        tree.Clusters = clusters.ToArray();
-        tree.ComputeBounds();
-        return tree;
+        Clusters = clusters.ToArray();
     }
 
     private void ComputeBounds()
@@ -243,8 +262,7 @@ internal sealed class SeasonsLandTree
             if (i == tiers - 1) yTop = top;
             float half = maxHalf * MathF.Pow(1 - t0 * 0.93f, 1.05f) * (0.88f + 0.24f * R());
             float droop = (yTop - yBot) * -0.1f;
-            var tier = (Body: new SKPath(), Lit: new SKPath(), Snow: new SKPath());
-            AddTier(tier.Body, tier.Lit, tier.Snow, rng, yTop, yBot, half, droop);
+            var tier = MakeTier(rng, yTop, yBot, half, droop);
             tree.Tiers.Add(tier);
             tree.Body.AddPath(tier.Body);
             tree.Snow.AddPath(tier.Snow);
@@ -253,7 +271,8 @@ internal sealed class SeasonsLandTree
         return tree;
     }
 
-    private static void AddTier(SKPath body, SKPath lit, SKPath snow, Random rng, float yTop, float yBot, float half, float droop)
+    /// <summary>One tier of boughs, <paramref name="half"/> wide either side of the trunk, its ends hanging by <paramref name="droop"/>.</summary>
+    private static (SKPath Body, SKPath Lit, SKPath Snow) MakeTier(Random rng, float yTop, float yBot, float half, float droop)
     {
         float R() => (float)rng.NextDouble();
         float h = yBot - yTop; // positive
@@ -272,6 +291,7 @@ internal sealed class SeasonsLandTree
         }
 
         // Full tier: apex, down the right side (slightly concave), along the jagged bottom, up the left side.
+        var body = new SKPath();
         body.MoveTo(0, yTop);
         body.QuadTo(half * 0.35f, yTop + h * 0.55f, pts[0].X, pts[0].Y);
         for (int j = 1; j < pts.Count; j++) body.LineTo(pts[j]);
@@ -279,6 +299,7 @@ internal sealed class SeasonsLandTree
         body.Close();
 
         // Lit half: the right side, a bit inset.
+        var lit = new SKPath();
         lit.MoveTo(half * 0.04f, yTop + h * 0.08f);
         lit.QuadTo(half * 0.35f, yTop + h * 0.55f, pts[0].X * 0.96f, pts[0].Y - h * 0.05f);
         for (int j = 1; j <= teeth; j++) lit.LineTo(pts[j].X, pts[j].Y - h * 0.05f);
@@ -287,6 +308,7 @@ internal sealed class SeasonsLandTree
 
         // Snow: a thin band resting on the upper surface of the tier, a little heap where the boughs sag.
         float sh = half * 0.8f, sy = yBot + droop * 0.6f - h * 0.2f;
+        var snow = new SKPath();
         snow.MoveTo(0, yTop + h * 0.04f);
         snow.QuadTo(sh * 0.45f, yTop + h * 0.45f, sh, sy);
         snow.QuadTo(sh * 0.7f, sy + h * 0.06f, sh * 0.45f, sy - h * 0.1f);
@@ -295,5 +317,6 @@ internal sealed class SeasonsLandTree
         snow.QuadTo(-sh * 0.7f, sy + h * 0.06f, -sh, sy);
         snow.QuadTo(-sh * 0.45f, yTop + h * 0.45f, 0, yTop + h * 0.04f);
         snow.Close();
+        return (body, lit, snow);
     }
 }

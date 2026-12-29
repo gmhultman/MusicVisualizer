@@ -7,7 +7,7 @@ namespace MusicVisualizer.Visuals.Rain;
 /// a smiley, a sun or a music note. The wiped line shows the street behind it. When the music comes back the
 /// fog clears and the rain washes the doodle away, and drops sliding through it break the line.
 /// </summary>
-internal sealed class RainDoodle
+internal sealed class RainDoodle : IDisposable
 {
     private const float DrawSeconds = 3f;
     private const float MinGap = 45f;
@@ -52,26 +52,38 @@ internal sealed class RainDoodle
 
         // Washing away: slowly while quiet, faster once the music (and rain) comes back.
         float fade = dt * (f.QuietFor > 1f ? 0.01f : 0.08f + 0.25f * f.Intensity);
+        float maxA = Wash(_shape, fade, drops);
+        if (_progress >= 1 && maxA < 0.02f) { _shape = null; _since = 0; ReleaseShader(); }
+    }
+
+    /// <summary>Fades every point of the line, more where a drop runs through it; returns the strongest one left.</summary>
+    private float Wash(float[][] shape, float fade, RainDropPool drops)
+    {
         float maxA = 0;
         for (int s = 0; s < _alpha.Length; s++)
         {
             var a = _alpha[s];
-            var pts = _shape[s];
+            var pts = shape[s];
             for (int k = 0; k < a.Length; k++)
             {
                 a[k] = MathF.Max(0, a[k] - fade);
                 // A drop sliding across the line breaks it.
-                float px = _cx + pts[k * 2] * _size, py = _cy + pts[k * 2 + 1] * _size;
-                for (int d = 0; d < drops.Count; d++)
-                {
-                    if (drops.Slide[d] == 0) continue;
-                    float dx = drops.X[d] - px, dy = drops.Y[d] - py, rr = drops.R[d] * 1.5f;
-                    if (dx * dx + dy * dy < rr * rr) { a[k] = 0; break; }
-                }
+                if (UnderSlidingDrop(_cx + pts[k * 2] * _size, _cy + pts[k * 2 + 1] * _size, drops)) a[k] = 0;
                 maxA = MathF.Max(maxA, a[k]);
             }
         }
-        if (_progress >= 1 && maxA < 0.02f) { _shape = null; _since = 0; ReleaseShader(); }
+        return maxA;
+    }
+
+    private static bool UnderSlidingDrop(float x, float y, RainDropPool drops)
+    {
+        for (int d = 0; d < drops.Count; d++)
+        {
+            if (drops.Slide[d] == 0) continue;
+            float dx = drops.X[d] - x, dy = drops.Y[d] - y, rr = drops.R[d] * 1.5f;
+            if (dx * dx + dy * dy < rr * rr) return true;
+        }
+        return false;
     }
 
     /// <summary>Starts a doodle now (the preview tool uses it, too).</summary>

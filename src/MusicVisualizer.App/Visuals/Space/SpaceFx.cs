@@ -62,29 +62,27 @@ internal sealed class FxPool : IDisposable
 
     public void Clear() => _count = 0;
 
-    public void Spawn(FxKind kind, float x, float y, float vx, float vy, float life, float size, SKColor color,
-                      SKColor color2 = default, float drag = 0f, float spin = 0f, float rot = 0f)
+    /// <param name="fx">Everything but the age. Kind, position, life, size and colour matter to all kinds; the rest may be left out.</param>
+    public void Spawn(in FxParticle fx)
     {
         if (_count == _p.Length)
         {
             // Full: recycle the oldest-looking slot (the first) rather than dropping new effects.
             _p[0] = _p[--_count];
         }
-        ref var p = ref _p[_count++];
-        p.Kind = kind; p.X = x; p.Y = y; p.VX = vx; p.VY = vy; p.Age = 0; p.Life = life; p.Size = size;
-        p.Color = color; p.Color2 = color2; p.Drag = drag; p.Spin = spin; p.Rot = rot;
+        _p[_count++] = fx;
     }
 
     public void Update(float dt)
     {
-        for (int i = 0; i < _count; i++)
+        int i = 0;
+        while (i < _count)
         {
             ref var p = ref _p[i];
             p.Age += dt;
             if (p.Age >= p.Life)
             {
-                _p[i] = _p[--_count];
-                i--;
+                _p[i] = _p[--_count]; // the last one takes its place: look at this slot again
                 continue;
             }
             if (p.Drag > 0)
@@ -95,6 +93,7 @@ internal sealed class FxPool : IDisposable
             p.X += p.VX * dt;
             p.Y += p.VY * dt;
             p.Rot += p.Spin * dt;
+            i++;
         }
     }
 
@@ -106,90 +105,96 @@ internal sealed class FxPool : IDisposable
             float t = p.Age / p.Life;
             switch (p.Kind)
             {
-                case FxKind.Spark:
-                {
-                    float a = 1f - t;
-                    _plusStroke.Color = p.Color.WithAlpha((byte)(255 * a));
-                    _plusStroke.StrokeWidth = p.Size * (1f - 0.6f * t);
-                    c.DrawLine(p.X, p.Y, p.X - p.VX * 0.05f, p.Y - p.VY * 0.05f, _plusStroke);
-                    break;
-                }
-                case FxKind.Fire:
-                {
-                    float r = p.Size * (0.6f + 1.2f * MathF.Sqrt(t));
-                    float a = MathF.Pow(1f - t, 1.2f);
-                    var img = _fireRamp[Math.Min(RampSteps - 1, (int)(t * RampSteps))];
-                    if (img != null)
-                    {
-                        _sprite.Color = SKColors.White.WithAlpha((byte)(235 * a));
-                        c.DrawImage(img, new SKRect(p.X - r, p.Y - r, p.X + r, p.Y + r), Sampling, _sprite);
-                    }
-                    if (g != null && t < 0.6f)
-                    {
-                        var col = t < 0.15f ? ColorUtil.Mix(SKColors.White, p.Color, t / 0.15f) : ColorUtil.Mix(p.Color, p.Color2, (t - 0.15f) / 0.85f);
-                        _fill.Color = col.WithAlpha((byte)(140 * a));
-                        g.DrawCircle(p.X, p.Y, r * 0.9f, _fill);
-                    }
-                    break;
-                }
-                case FxKind.Smoke:
-                {
-                    float r = p.Size * (0.8f + 2f * t);
-                    float a = t < 0.15f ? t / 0.15f : 1f - (t - 0.15f) / 0.85f;
-                    if (_smoke != null)
-                    {
-                        _smokeSprite.Color = SKColors.White.WithAlpha((byte)(p.Color.Alpha * a));
-                        c.DrawImage(_smoke, new SKRect(p.X - r, p.Y - r, p.X + r, p.Y + r), Sampling, _smokeSprite);
-                    }
-                    break;
-                }
-                case FxKind.Debris:
-                {
-                    float a = t < 0.7f ? 1f : 1f - (t - 0.7f) / 0.3f;
-                    var col = ColorUtil.Mix(p.Color2, p.Color, MathF.Min(1f, t * 3f));
-                    _fill.Color = col.WithAlpha((byte)(255 * a));
-                    c.Save();
-                    c.Translate(p.X, p.Y);
-                    c.RotateRadians(p.Rot);
-                    c.Scale(p.Size);
-                    c.DrawPath(Shard, _fill);
-                    c.Restore();
-                    break;
-                }
-                case FxKind.Ring:
-                {
-                    float e = 1f - (1f - t) * (1f - t);
-                    float r = p.Size * (0.15f + 0.85f * e);
-                    _plusStroke.Color = p.Color.WithAlpha((byte)(150 * (1f - t)));
-                    _plusStroke.StrokeWidth = p.Size * 0.04f * (1f - t) + 0.5f;
-                    c.DrawCircle(p.X, p.Y, r, _plusStroke);
-                    if (g != null)
-                    {
-                        _plusStroke.Color = p.Color.WithAlpha((byte)(110 * (1f - t)));
-                        _plusStroke.StrokeWidth = p.Size * 0.12f * (1f - t) + 1f;
-                        g.DrawCircle(p.X, p.Y, r, _plusStroke);
-                    }
-                    break;
-                }
-                case FxKind.Flash:
-                {
-                    float a = (1f - t) * (1f - t);
-                    float r = p.Size * (0.6f + 0.6f * t);
-                    if (g != null)
-                    {
-                        _fill.Color = p.Color.WithAlpha((byte)(190 * a));
-                        g.DrawCircle(p.X, p.Y, r, _fill);
-                    }
-                    else if (_fireRamp[0] is { } white)
-                    {
-                        // No glow layer: a soft additive puff instead.
-                        _sprite.Color = SKColors.White.WithAlpha((byte)(150 * a));
-                        r *= 0.8f;
-                        c.DrawImage(white, new SKRect(p.X - r, p.Y - r, p.X + r, p.Y + r), Sampling, _sprite);
-                    }
-                    break;
-                }
+                case FxKind.Spark: DrawSpark(c, p, t); break;
+                case FxKind.Fire: DrawFire(c, g, p, t); break;
+                case FxKind.Smoke: DrawSmoke(c, p, t); break;
+                case FxKind.Debris: DrawDebris(c, p, t); break;
+                case FxKind.Ring: DrawRing(c, g, p, t); break;
+                case FxKind.Flash: DrawFlash(c, g, p, t); break;
             }
+        }
+    }
+
+    private void DrawSpark(SKCanvas c, in FxParticle p, float t)
+    {
+        float a = 1f - t;
+        _plusStroke.Color = p.Color.WithAlpha((byte)(255 * a));
+        _plusStroke.StrokeWidth = p.Size * (1f - 0.6f * t);
+        c.DrawLine(p.X, p.Y, p.X - p.VX * 0.05f, p.Y - p.VY * 0.05f, _plusStroke);
+    }
+
+    private void DrawFire(SKCanvas c, SKCanvas? g, in FxParticle p, float t)
+    {
+        float r = p.Size * (0.6f + 1.2f * MathF.Sqrt(t));
+        float a = MathF.Pow(1f - t, 1.2f);
+        var img = _fireRamp[Math.Min(RampSteps - 1, (int)(t * RampSteps))];
+        if (img != null)
+        {
+            _sprite.Color = SKColors.White.WithAlpha((byte)(235 * a));
+            c.DrawImage(img, new SKRect(p.X - r, p.Y - r, p.X + r, p.Y + r), Sampling, _sprite);
+        }
+        if (g != null && t < 0.6f)
+        {
+            var col = t < 0.15f ? ColorUtil.Mix(SKColors.White, p.Color, t / 0.15f) : ColorUtil.Mix(p.Color, p.Color2, (t - 0.15f) / 0.85f);
+            _fill.Color = col.WithAlpha((byte)(140 * a));
+            g.DrawCircle(p.X, p.Y, r * 0.9f, _fill);
+        }
+    }
+
+    private void DrawSmoke(SKCanvas c, in FxParticle p, float t)
+    {
+        float r = p.Size * (0.8f + 2f * t);
+        float a = t < 0.15f ? t / 0.15f : 1f - (t - 0.15f) / 0.85f;
+        if (_smoke != null)
+        {
+            _smokeSprite.Color = SKColors.White.WithAlpha((byte)(p.Color.Alpha * a));
+            c.DrawImage(_smoke, new SKRect(p.X - r, p.Y - r, p.X + r, p.Y + r), Sampling, _smokeSprite);
+        }
+    }
+
+    private void DrawDebris(SKCanvas c, in FxParticle p, float t)
+    {
+        float a = t < 0.7f ? 1f : 1f - (t - 0.7f) / 0.3f;
+        var col = ColorUtil.Mix(p.Color2, p.Color, MathF.Min(1f, t * 3f));
+        _fill.Color = col.WithAlpha((byte)(255 * a));
+        c.Save();
+        c.Translate(p.X, p.Y);
+        c.RotateRadians(p.Rot);
+        c.Scale(p.Size);
+        c.DrawPath(Shard, _fill);
+        c.Restore();
+    }
+
+    private void DrawRing(SKCanvas c, SKCanvas? g, in FxParticle p, float t)
+    {
+        float e = 1f - (1f - t) * (1f - t);
+        float r = p.Size * (0.15f + 0.85f * e);
+        _plusStroke.Color = p.Color.WithAlpha((byte)(150 * (1f - t)));
+        _plusStroke.StrokeWidth = p.Size * 0.04f * (1f - t) + 0.5f;
+        c.DrawCircle(p.X, p.Y, r, _plusStroke);
+        if (g != null)
+        {
+            _plusStroke.Color = p.Color.WithAlpha((byte)(110 * (1f - t)));
+            _plusStroke.StrokeWidth = p.Size * 0.12f * (1f - t) + 1f;
+            g.DrawCircle(p.X, p.Y, r, _plusStroke);
+        }
+    }
+
+    private void DrawFlash(SKCanvas c, SKCanvas? g, in FxParticle p, float t)
+    {
+        float a = (1f - t) * (1f - t);
+        float r = p.Size * (0.6f + 0.6f * t);
+        if (g != null)
+        {
+            _fill.Color = p.Color.WithAlpha((byte)(190 * a));
+            g.DrawCircle(p.X, p.Y, r, _fill);
+        }
+        else if (_fireRamp[0] is { } white)
+        {
+            // No glow layer: a soft additive puff instead.
+            _sprite.Color = SKColors.White.WithAlpha((byte)(150 * a));
+            r *= 0.8f;
+            c.DrawImage(white, new SKRect(p.X - r, p.Y - r, p.X + r, p.Y + r), Sampling, _sprite);
         }
     }
 
@@ -234,19 +239,21 @@ internal sealed class BoltPool : IDisposable
 
     public void Clear() => _count = 0;
 
-    public void Fire(float x, float y, float vx, float vy, float len, float width, SKColor color, bool fromHero, float damage, bool heavy)
+    /// <param name="bolt">A bolt at its muzzle; its age and previous position are filled in here.</param>
+    public void Fire(in Bolt bolt)
     {
         if (_count == _b.Length) return;
         ref var b = ref _b[_count++];
-        b.X = b.PX = x; b.Y = b.PY = y; b.VX = vx; b.VY = vy; b.Len = len; b.Width = width; b.Age = 0;
-        b.Color = color; b.FromHero = fromHero; b.Damage = damage; b.Heavy = heavy;
+        b = bolt;
+        b.PX = b.X; b.PY = b.Y; b.Age = 0;
     }
 
     public void RemoveAt(int i) => _b[i] = _b[--_count];
 
     public void Update(float dt, float w, float h)
     {
-        for (int i = 0; i < _count; i++)
+        int i = 0;
+        while (i < _count)
         {
             ref var b = ref _b[i];
             b.PX = b.X; b.PY = b.Y;
@@ -254,7 +261,8 @@ internal sealed class BoltPool : IDisposable
             b.Y += b.VY * dt;
             b.Age += dt;
             float m = b.Len + 20;
-            if (b.X < -m || b.X > w + m || b.Y < -m || b.Y > h + m || b.Age > 3f) { RemoveAt(i); i--; }
+            if (b.X < -m || b.X > w + m || b.Y < -m || b.Y > h + m || b.Age > 3f) RemoveAt(i); // the last one takes its place
+            else i++;
         }
     }
 

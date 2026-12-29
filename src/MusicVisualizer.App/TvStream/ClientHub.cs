@@ -45,9 +45,11 @@ public sealed class ClientHub
     /// <summary>Queues an audio chunk for every client; returns how many there are.</summary>
     public int Broadcast(byte[] message)
     {
-        foreach (var c in _clients.Values)
-            if (!c.Queue.Writer.TryWrite(new Outgoing(message, false)) && !_dropOldest)
-                c.Queue.Writer.TryComplete(); // too far behind: disconnect it
+        foreach (var queue in _clients.Values.Select(c => c.Queue.Writer))
+        {
+            bool queued = queue.TryWrite(new Outgoing(message, false));
+            if (!queued && !_dropOldest) queue.TryComplete(); // too far behind: disconnect it
+        }
         return _clients.Count;
     }
 
@@ -86,16 +88,7 @@ public sealed class ClientHub
                 await ws.SendAsync(greetingBinary, WebSocketMessageType.Binary, true, token);
 
             // Read commands from the TV, and notice when it closes.
-            var receive = Task.Run(async () =>
-            {
-                var buf = new byte[4096];
-                while (ws.State == WebSocketState.Open)
-                {
-                    var r = await ws.ReceiveAsync(buf, token);
-                    if (r.MessageType == WebSocketMessageType.Close) break;
-                    if (r.MessageType == WebSocketMessageType.Text && r.EndOfMessage) OnText(Encoding.UTF8.GetString(buf, 0, r.Count));
-                }
-            }, token);
+            var receive = Task.Run(() => ReadCommandsAsync(ws, token), token);
 
             while (ws.State == WebSocketState.Open && !receive.IsCompleted)
             {
@@ -106,11 +99,23 @@ public sealed class ClientHub
             }
         }
         // ChannelClosedException: the queue was closed because this client fell too far behind.
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ChannelClosedException) { }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ChannelClosedException) { /* the TV left: clean up below */ }
         finally
         {
             _clients.TryRemove(id, out _);
             ClientsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Passes on the TV's commands until it closes the connection.</summary>
+    private async Task ReadCommandsAsync(WebSocket ws, CancellationToken token)
+    {
+        var buf = new byte[4096];
+        while (ws.State == WebSocketState.Open)
+        {
+            var r = await ws.ReceiveAsync(buf, token);
+            if (r.MessageType == WebSocketMessageType.Close) break;
+            if (r.MessageType == WebSocketMessageType.Text && r.EndOfMessage) OnText(Encoding.UTF8.GetString(buf, 0, r.Count));
         }
     }
 
@@ -124,6 +129,6 @@ public sealed class ClientHub
                 root.TryGetProperty("action", out var a) && a.GetString() is { } action)
                 CommandReceived?.Invoke(action);
         }
-        catch (JsonException) { }
+        catch (JsonException) { /* not one of our messages: ignore it */ }
     }
 }

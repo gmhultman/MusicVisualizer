@@ -104,7 +104,8 @@ internal sealed partial class SeasonsLand
         _meadowH = L.H - L.GroundTop;
         _edgeAmp = _meadowH * (L.Overlay ? 0.12f : 0.07f);
 
-        var specs = L.Overlay ? (L.Strip ? StripSpecs : OverlaySpecs) : WindowSpecs;
+        var overlaySpecs = L.Strip ? StripSpecs : OverlaySpecs;
+        var specs = L.Overlay ? overlaySpecs : WindowSpecs;
         float sizeK = !L.Overlay && L.Strip ? 0.85f : 1f;
         var spots = new List<Spot>();
         int i = 0;
@@ -125,35 +126,47 @@ internal sealed partial class SeasonsLand
         _groundKey = default;
     }
 
+    /// <param name="Th">How far into the bloom this flower opens.</param>
+    private readonly record struct Flower(float X, float Y, float R, float Stem, float Phase, float Th, float Kind, float Col);
+
     private void BuildFlowers(in SeasonLayout L)
     {
         var rng = new Random(77);
-        var list = new List<(float X, float Y, float R, float Stem, float Phase, float Th, float Kind, float Col)>();
-        int clumps = L.Overlay ? (L.Strip ? 26 : 30) : 30;
-        float head = L.Overlay ? MathF.Max(2.6f, _meadowH * (L.Strip ? 0.05f : 0.045f)) : _meadowH * 0.017f;
+        var list = new List<Flower>();
+        int clumps = L.Overlay && L.Strip ? 26 : 30;
+        float overlayHead = MathF.Max(2.6f, _meadowH * (L.Strip ? 0.05f : 0.045f));
+        float head = L.Overlay ? overlayHead : _meadowH * 0.017f;
         for (int c = 0; c < clumps; c++)
-        {
-            float cx = (c + (float)rng.NextDouble()) * L.W / clumps;
-            float top = EdgeY(L, cx);
-            float d = 0.08f + 0.88f * (float)rng.NextDouble();
-            float cy = top + (L.H - top) * d;
-            float persp = L.Overlay ? 0.8f + 0.4f * d : 0.45f + 1.0f * d;
-            int n = 3 + rng.Next(6);
-            float kind = (float)rng.NextDouble(), col = (float)rng.NextDouble();
-            for (int i = 0; i < n; i++)
-            {
-                float x = cx + ((float)rng.NextDouble() - 0.5f) * head * 14 * persp;
-                float y = cy + ((float)rng.NextDouble() - 0.5f) * head * 3 * persp;
-                y = MathF.Max(y, EdgeY(L, x) + head * 2);
-                y = MathF.Min(y, L.H - 1);
-                float r = head * persp * (0.75f + 0.5f * (float)rng.NextDouble());
-                // Flowers in a clump mostly share a kind and colour, with a stray or two.
-                float k = rng.NextDouble() < 0.8 ? kind : (float)rng.NextDouble();
-                float cc = rng.NextDouble() < 0.75 ? col : (float)rng.NextDouble();
-                list.Add((x, y, r, r * (3.2f + 2.4f * (float)rng.NextDouble()), (float)rng.NextDouble() * MathF.Tau, (float)rng.NextDouble() * 0.85f, k, cc));
-            }
-        }
+            AddClump(list, L, rng, (c + (float)rng.NextDouble()) * L.W / clumps, head);
         list.Sort((a, b) => a.Y.CompareTo(b.Y));
+        StoreFlowers(list);
+    }
+
+    /// <summary>Scatters a few flowers around <paramref name="cx"/>, at a random depth in the meadow.</summary>
+    private void AddClump(List<Flower> list, in SeasonLayout L, Random rng, float cx, float head)
+    {
+        float top = EdgeY(L, cx);
+        float d = 0.08f + 0.88f * (float)rng.NextDouble();
+        float cy = top + (L.H - top) * d;
+        float persp = L.Overlay ? 0.8f + 0.4f * d : 0.45f + 1.0f * d;
+        int n = 3 + rng.Next(6);
+        float kind = (float)rng.NextDouble(), col = (float)rng.NextDouble();
+        for (int i = 0; i < n; i++)
+        {
+            float x = cx + ((float)rng.NextDouble() - 0.5f) * head * 14 * persp;
+            float y = cy + ((float)rng.NextDouble() - 0.5f) * head * 3 * persp;
+            y = MathF.Max(y, EdgeY(L, x) + head * 2);
+            y = MathF.Min(y, L.H - 1);
+            float r = head * persp * (0.75f + 0.5f * (float)rng.NextDouble());
+            // Flowers in a clump mostly share a kind and colour, with a stray or two.
+            float k = rng.NextDouble() < 0.8 ? kind : (float)rng.NextDouble();
+            float cc = rng.NextDouble() < 0.75 ? col : (float)rng.NextDouble();
+            list.Add(new(x, y, r, r * (3.2f + 2.4f * (float)rng.NextDouble()), (float)rng.NextDouble() * MathF.Tau, (float)rng.NextDouble() * 0.85f, k, cc));
+        }
+    }
+
+    private void StoreFlowers(List<Flower> list)
+    {
         int m = list.Count;
         _fx = new float[m]; _fy = new float[m]; _fr = new float[m]; _fStem = new float[m]; _fPhase = new float[m];
         _fTh = new float[m]; _fKind = new float[m]; _fCol = new float[m];

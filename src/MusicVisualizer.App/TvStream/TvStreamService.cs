@@ -61,7 +61,7 @@ public sealed class TvStreamService : IAsyncDisposable
     public int Viewers => _videoHub.Count;
 
     /// <summary>The addresses to open on the TV, e.g. http://192.168.1.20:8765.</summary>
-    public IReadOnlyList<string> Addresses => LanAddresses().Select(ip => $"http://{ip}:{_settings.Tv.Port}").ToList();
+    public IReadOnlyList<string> GetAddresses() => LanAddresses().Select(ip => $"http://{ip}:{_settings.Tv.Port}").ToList();
 
     /// <summary>The encoder in use, e.g. "NVIDIA", once streaming has started.</summary>
     public string? EncoderLabel => _encoder?.Label;
@@ -141,7 +141,7 @@ public sealed class TvStreamService : IAsyncDisposable
         _show?.Dispose();
         _show = null;
         using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
-            try { await web.StopAsync(cts.Token); } catch { }
+            try { await web.StopAsync(cts.Token); } catch { /* took too long: disposing it below ends it anyway */ }
         await web.DisposeAsync();
         StatusChanged?.Invoke();
     }
@@ -199,8 +199,12 @@ public sealed class TvStreamService : IAsyncDisposable
             try
             {
                 video = StartVideo();
-                init = await video.InitSegment.WaitAsync(TimeSpan.FromSeconds(20));
+                init = await video.InitSegment.WaitAsync(TimeSpan.FromSeconds(20), ctx.RequestAborted);
                 if (LastError != null) { LastError = null; StatusChanged?.Invoke(); } // working again
+            }
+            catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
+            {
+                return; // this TV left while waiting: not a video problem, and others may still be watching
             }
             catch (Exception ex)
             {

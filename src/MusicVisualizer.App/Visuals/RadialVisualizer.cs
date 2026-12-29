@@ -38,18 +38,20 @@ public sealed class RadialVisualizer : IVisualizer
         _spokeGlow.Shader = sweep;
         _spokeGlow.StrokeWidth = strokeW * 1.6f;
 
+        var ring = new SpokeRing(cx, cy, r0, step, strokeW, maxLen);
+
         // Soft glow underneath (low-res layer, see RenderContext.GlowCanvas).
         if (ctx.GlowCanvas is { } glowCanvas)
         {
             glowCanvas.Save();
             glowCanvas.RotateRadians(_rotation, cx, cy);
-            DrawSpokes(glowCanvas, _spokeGlow, frame.Bands, n, spokes, step, r0, strokeW, maxLen, cx, cy, ctx.Scale);
+            DrawSpokes(glowCanvas, _spokeGlow, frame.Bands, ring, ctx.Scale);
             glowCanvas.Restore();
         }
 
         canvas.Save();
         canvas.RotateRadians(_rotation, cx, cy);
-        DrawSpokes(canvas, _spoke, frame.Bands, n, spokes, step, r0, strokeW, maxLen, cx, cy, ctx.Scale);
+        DrawSpokes(canvas, _spoke, frame.Bands, ring, ctx.Scale);
 
         // Peak dots
         float dotR = MathF.Max(1.2f * ctx.Scale, strokeW * 0.35f);
@@ -84,10 +86,14 @@ public sealed class RadialVisualizer : IVisualizer
         _spokeGlow.Shader = null;
     }
 
+    /// <summary>Where the spokes go: centre, core radius, angle between spokes, stroke width and longest spoke.</summary>
+    private readonly record struct SpokeRing(float Cx, float Cy, float Radius, float Step, float StrokeWidth, float MaxLength);
+
     // Spoke j and its mirror share a band, so low frequencies meet at the top and bottom.
-    private static void DrawSpokes(SKCanvas canvas, SKPaint paint, float[] bands, int n, int spokes, float step,
-                                   float r0, float strokeW, float maxLen, float cx, float cy, float scale)
+    private static void DrawSpokes(SKCanvas canvas, SKPaint paint, float[] bands, in SpokeRing ring, float scale)
     {
+        var (cx, cy, r0, step, strokeW, maxLen) = ring;
+        int n = bands.Length, spokes = n * 2;
         for (int j = 0; j < spokes; j++)
         {
             int band = j < n ? j : spokes - 1 - j;

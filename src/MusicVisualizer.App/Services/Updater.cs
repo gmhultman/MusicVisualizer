@@ -11,7 +11,9 @@ namespace MusicVisualizer.Services;
 /// </summary>
 public sealed class Updater
 {
+#pragma warning disable S1075 // the app's own release page: fixed on purpose, so updates can only come from there
     private const string RepoUrl = "https://github.com/gmhultman/MusicVisualizer";
+#pragma warning restore S1075
 
     /// <summary>Set to a local folder of packed releases to test updates without GitHub.</summary>
     private const string SourceOverrideVariable = "MUSICVIS_UPDATE_SOURCE";

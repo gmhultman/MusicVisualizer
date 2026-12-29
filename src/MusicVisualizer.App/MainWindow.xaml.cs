@@ -413,7 +413,7 @@ public partial class MainWindow : Window
 
     private void EnsureGlowBlur(float scale)
     {
-        if (_glowBlurPaint != null && _glowBlurScale == scale) return;
+        if (_glowBlurPaint != null && FloatUtil.Same(_glowBlurScale, scale)) return;
         _glowBlurPaint?.Dispose();
         float sigma = 10f * scale; // in full-res pixels; the canvas scale maps it to the low-res layer
         _glowBlurPaint = new SKPaint { ImageFilter = SKImageFilter.CreateBlur(sigma, sigma) };

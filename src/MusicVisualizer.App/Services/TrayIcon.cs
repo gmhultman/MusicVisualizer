@@ -15,7 +15,7 @@ public sealed class TrayIcon : IDisposable
     public TrayIcon(App app)
     {
         _app = app;
-        using (var stream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico")).Stream)
+        using (var stream = System.Windows.Application.GetResourceStream(new Uri("Assets/app.ico", UriKind.Relative)).Stream)
             _image = new Icon(stream, SystemInformation.SmallIconSize); // picks the best-matching size from the .ico
         _icon = new NotifyIcon
         {
@@ -41,7 +41,38 @@ public sealed class TrayIcon : IDisposable
             (_, _) => _app.ToggleMode()) { ShortcutKeyDisplayString = "Ctrl+Alt+V" });
         menu.Items.Add(new ToolStripSeparator());
 
-        // One submenu per category; with only one category in use, its visualizers go straight in.
+        menu.Items.Add(VisualizerMenu());
+
+        menu.Items.Add(new ToolStripMenuItem("Auto-cycle", null, (_, _) => _app.ToggleAutoCycle())
+            { Checked = s.CycleVisualizers != CycleMode.Off });
+        menu.Items.Add(new ToolStripMenuItem("Listen to microphone", null, (_, _) => _app.ToggleMicrophone())
+            { Checked = s.AudioSource == Audio.AudioSource.Microphone });
+
+        menu.Items.Add(PaletteMenu());
+
+        var layout = new ToolStripMenuItem("Overlay layout");
+        layout.DropDownItems.Add(new ToolStripMenuItem("Bottom strip", null, (_, _) => _app.SetOverlayLayout(OverlayLayout.BottomStrip))
+            { Checked = s.OverlayLayout == OverlayLayout.BottomStrip });
+        layout.DropDownItems.Add(new ToolStripMenuItem("Full screen", null, (_, _) => _app.SetOverlayLayout(OverlayLayout.FullScreen))
+            { Checked = s.OverlayLayout == OverlayLayout.FullScreen });
+        menu.Items.Add(layout);
+
+        menu.Items.Add(new ToolStripMenuItem("Glow", null, (_, _) => _app.ToggleGlow()) { Checked = s.Glow });
+        menu.Items.Add(new ToolStripSeparator());
+
+        AddTvItems(menu);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Settings…", null, (_, _) => _app.OpenSettings()));
+        menu.Items.Add(new ToolStripSeparator());
+
+        AddUpdateItems(menu);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => _app.Quit()));
+    }
+
+    /// <summary>One submenu per category; with only one category in use, its visualizers go straight in.</summary>
+    private ToolStripMenuItem VisualizerMenu()
+    {
         var visuals = new ToolStripMenuItem("Visualizer") { ShortcutKeyDisplayString = "Ctrl+Alt+N" };
         var groups = _app.EnabledVisualizersByCategory.ToList();
         foreach (var group in groups)
@@ -58,13 +89,11 @@ public sealed class TrayIcon : IDisposable
                     { Checked = idx == _app.VisualizerIndex });
             }
         }
-        menu.Items.Add(visuals);
+        return visuals;
+    }
 
-        menu.Items.Add(new ToolStripMenuItem("Auto-cycle", null, (_, _) => _app.ToggleAutoCycle())
-            { Checked = s.CycleVisualizers != CycleMode.Off });
-        menu.Items.Add(new ToolStripMenuItem("Listen to microphone", null, (_, _) => _app.ToggleMicrophone())
-            { Checked = s.AudioSource == Audio.AudioSource.Microphone });
-
+    private ToolStripMenuItem PaletteMenu()
+    {
         var palettes = new ToolStripMenuItem("Colors") { ShortcutKeyDisplayString = "Ctrl+Alt+C" };
         for (int i = 0; i < _app.Palettes.Count; i++)
         {
@@ -73,31 +102,23 @@ public sealed class TrayIcon : IDisposable
             palettes.DropDownItems.Add(new ToolStripMenuItem(_app.Palettes[i].Name, null, (_, _) => _app.SetPalette(idx))
                 { Checked = idx == _app.PaletteIndex });
         }
-        menu.Items.Add(palettes);
+        return palettes;
+    }
 
-        var layout = new ToolStripMenuItem("Overlay layout");
-        layout.DropDownItems.Add(new ToolStripMenuItem("Bottom strip", null, (_, _) => _app.SetOverlayLayout(OverlayLayout.BottomStrip))
-            { Checked = s.OverlayLayout == OverlayLayout.BottomStrip });
-        layout.DropDownItems.Add(new ToolStripMenuItem("Full screen", null, (_, _) => _app.SetOverlayLayout(OverlayLayout.FullScreen))
-            { Checked = s.OverlayLayout == OverlayLayout.FullScreen });
-        menu.Items.Add(layout);
-
-        menu.Items.Add(new ToolStripMenuItem("Glow", null, (_, _) => _app.ToggleGlow()) { Checked = s.Glow });
-        menu.Items.Add(new ToolStripSeparator());
-
-        // Stream to TV, and while it's on, the address to open on the TV.
+    /// <summary>Stream to TV, and while it's on, the address to open on the TV.</summary>
+    private void AddTvItems(ContextMenuStrip menu)
+    {
         menu.Items.Add(new ToolStripMenuItem("Stream to TV", null, (_, _) => _app.ToggleTvStream()) { Checked = _app.TvStreaming });
-        if (_app.TvStreaming && _app.Tv is { } tv)
-        {
-            foreach (var address in tv.Addresses.Take(2))
-                menu.Items.Add(new ToolStripMenuItem($"    {address}") { Enabled = false });
-            if (tv.Viewers > 0)
-                menu.Items.Add(new ToolStripMenuItem(tv.Viewers == 1 ? "    1 TV watching" : $"    {tv.Viewers} TVs watching") { Enabled = false });
-        }
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Settings…", null, (_, _) => _app.OpenSettings()));
-        menu.Items.Add(new ToolStripSeparator());
+        if (!_app.TvStreaming || _app.Tv is not { } tv) return;
+        foreach (var address in tv.GetAddresses().Take(2))
+            menu.Items.Add(new ToolStripMenuItem($"    {address}") { Enabled = false });
+        if (tv.Viewers > 0)
+            menu.Items.Add(new ToolStripMenuItem(tv.Viewers == 1 ? "    1 TV watching" : $"    {tv.Viewers} TVs watching") { Enabled = false });
+    }
 
+    /// <summary>The version, and a way to update.</summary>
+    private void AddUpdateItems(ContextMenuStrip menu)
+    {
         var updater = _app.Updater;
         menu.Items.Add(new ToolStripMenuItem($"Music Visualizer {updater.VersionText}") { Enabled = false });
         if (updater.PendingVersion is { } pending)
@@ -108,11 +129,9 @@ public sealed class TrayIcon : IDisposable
         }
         else
         {
-            menu.Items.Add(new ToolStripMenuItem("Check for updates", null, (_, _) => _app.CheckForUpdatesNow())
+            menu.Items.Add(new ToolStripMenuItem("Check for updates", null, (_, _) => _ = _app.CheckForUpdatesNowAsync())
                 { Enabled = updater.IsInstalled });
         }
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => _app.Quit()));
     }
 
     /// <summary>Shows a notification from the tray icon.</summary>

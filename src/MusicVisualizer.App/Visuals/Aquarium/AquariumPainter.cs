@@ -58,6 +58,13 @@ internal sealed class AquariumTheme
     }
 }
 
+/// <summary>Where the sand and the chest go in a cached aquarium image, in pixels; <paramref name="U"/> is the size unit.</summary>
+internal readonly record struct AquariumGround(int W, int H, float FloorY, float FloorH, float U, float ChestX, bool Strip)
+{
+    /// <summary>The sand surface at <paramref name="x"/>.</summary>
+    public float SandY(float x) => FloorY + AquariumPainter.SandOffset(x, W, FloorH);
+}
+
 /// <summary>Paints the static parts of the aquarium (water, distant reef, sand, rocks, coral) into cached images.</summary>
 internal static class AquariumPainter
 {
@@ -66,8 +73,9 @@ internal static class AquariumPainter
         floorH * (0.12f * MathF.Sin(x / w * 7.3f + 0.6f) + 0.07f * MathF.Sin(x / w * 17.1f + 2.1f));
 
     /// <summary>Full opaque background: water gradient, light haze, distant reef, floor, vignette.</summary>
-    public static SKImage PaintBackground(AquariumTheme t, int w, int h, float floorY, float floorH, float u, float chestX, bool strip)
+    public static SKImage PaintBackground(AquariumTheme t, in AquariumGround plan)
     {
+        int w = plan.W, h = plan.H;
         using var surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
         var c = surface.Canvas;
         using var paint = new SKPaint { IsAntialias = true };
@@ -96,8 +104,8 @@ internal static class AquariumPainter
         paint.Shader = null;
 
         var rng = new Random(11);
-        if (!strip) PaintDistantReef(c, paint, t, w, h, floorY, floorH, u, rng);
-        PaintFloor(c, paint, t, w, h, floorY, floorH, u, chestX, strip, rng, opaque: true);
+        if (!plan.Strip) PaintDistantReef(c, paint, t, plan, rng);
+        PaintFloor(c, paint, t, plan, rng);
 
         // Vignette.
         using (var vig = SKShader.CreateRadialGradient(new SKPoint(w / 2f, h * 0.45f), MathF.Max(w, h) * 0.75f,
@@ -111,21 +119,23 @@ internal static class AquariumPainter
     }
 
     /// <summary>Overlay mode: only the floor, on a transparent image covering [top, h).</summary>
-    public static SKImage PaintOverlayFloor(AquariumTheme t, int w, int h, float floorY, float floorH, float u, float chestX, bool strip, out float top)
+    public static SKImage PaintOverlayFloor(AquariumTheme t, in AquariumGround plan, out float top)
     {
-        top = MathF.Floor(floorY - floorH * 1.6f - u * 0.06f);
-        int ih = Math.Max(1, (int)(h - top));
-        using var surface = SKSurface.Create(new SKImageInfo(w, ih, SKColorType.Bgra8888, SKAlphaType.Premul));
+        top = MathF.Floor(plan.FloorY - plan.FloorH * 1.6f - plan.U * 0.06f);
+        int ih = Math.Max(1, (int)(plan.H - top));
+        using var surface = SKSurface.Create(new SKImageInfo(plan.W, ih, SKColorType.Bgra8888, SKAlphaType.Premul));
         var c = surface.Canvas;
         c.Clear(SKColors.Transparent);
         c.Translate(0, -top);
         using var paint = new SKPaint { IsAntialias = true };
-        PaintFloor(c, paint, t, w, h, floorY, floorH, u, chestX, strip, new Random(11), opaque: false);
+        PaintFloor(c, paint, t, plan, new Random(11));
         return surface.Snapshot();
     }
 
-    private static void PaintDistantReef(SKCanvas c, SKPaint paint, AquariumTheme t, int w, int h, float floorY, float floorH, float u, Random rng)
+    private static void PaintDistantReef(SKCanvas c, SKPaint paint, AquariumTheme t, in AquariumGround plan, Random rng)
     {
+        int w = plan.W, h = plan.H;
+        float floorY = plan.FloorY, floorH = plan.FloorH, u = plan.U;
         // Two layers of hazy reef ridges, fading into the water.
         for (int layer = 0; layer < 2; layer++)
         {
@@ -177,57 +187,76 @@ internal static class AquariumPainter
         paint.Style = SKPaintStyle.Fill;
     }
 
-    private static void PaintFloor(SKCanvas c, SKPaint paint, AquariumTheme t, int w, int h, float floorY, float floorH, float u,
-                                   float chestX, bool strip, Random rng, bool opaque)
+    private static void PaintFloor(SKCanvas c, SKPaint paint, AquariumTheme t, in AquariumGround plan, Random rng)
     {
-        // Rocks behind the sand line (they sink into it).
-        int rocks = strip ? 4 : 5;
+        PaintRocks(c, paint, t, plan, rng);
+        PaintCorals(c, paint, t, plan, rng);
+        PaintSand(c, paint, t, plan);
+        PaintRipples(c, paint, t, plan, rng);
+        PaintPebbles(c, paint, t, plan, rng);
+    }
+
+    /// <summary>Rocks behind the sand line (they sink into it).</summary>
+    private static void PaintRocks(SKCanvas c, SKPaint paint, AquariumTheme t, in AquariumGround plan, Random rng)
+    {
+        float u = plan.U;
+        int rocks = plan.Strip ? 4 : 5;
         for (int i = 0; i < rocks; i++)
         {
-            float x = w * (i + 0.2f + 0.6f * (float)rng.NextDouble()) / rocks;
-            if (MathF.Abs(x - chestX) < u * 0.12f) x += u * 0.2f;
+            float x = plan.W * (i + 0.2f + 0.6f * (float)rng.NextDouble()) / rocks;
+            if (MathF.Abs(x - plan.ChestX) < u * 0.12f) x += u * 0.2f;
             float r = u * (0.035f + 0.04f * (float)rng.NextDouble());
-            if (strip) r = MathF.Min(r, floorH * 1.5f);
-            float y = floorY + SandOffset(x, w, floorH) + r * 0.15f;
-            PaintRock(c, paint, t, x, y, r * (1.3f + 0.6f * (float)rng.NextDouble()), r, rng);
+            if (plan.Strip) r = MathF.Min(r, plan.FloorH * 1.5f);
+            float y = plan.SandY(x) + r * 0.15f;
+            PaintRock(c, paint, t, new SKPoint(x, y), r * (1.3f + 0.6f * (float)rng.NextDouble()), r, rng);
         }
+    }
 
-        // Coral clusters.
-        int corals = strip ? 3 : 4;
+    /// <summary>Coral clusters: branching ones and tube sponges in turn.</summary>
+    private static void PaintCorals(SKCanvas c, SKPaint paint, AquariumTheme t, in AquariumGround plan, Random rng)
+    {
+        float u = plan.U, floorH = plan.FloorH;
+        int corals = plan.Strip ? 3 : 4;
         for (int i = 0; i < corals; i++)
         {
-            float x = w * (i + 0.5f + 0.4f * ((float)rng.NextDouble() - 0.5f)) / corals;
-            if (MathF.Abs(x - chestX) < u * 0.1f) x -= u * 0.16f;
-            float y = floorY + SandOffset(x, w, floorH) + floorH * 0.05f;
-            float size = strip ? floorH * 1.6f : u * (0.07f + 0.05f * (float)rng.NextDouble());
+            float x = plan.W * (i + 0.5f + 0.4f * ((float)rng.NextDouble() - 0.5f)) / corals;
+            if (MathF.Abs(x - plan.ChestX) < u * 0.1f) x -= u * 0.16f;
+            float y = plan.SandY(x) + floorH * 0.05f;
+            float size = plan.Strip ? floorH * 1.6f : u * (0.07f + 0.05f * (float)rng.NextDouble());
             var col = t.Coral[i % t.Coral.Length];
             if (i % 2 == 0) PaintBranchCoral(c, paint, col, x, y, size, rng);
             else PaintTubeSponge(c, paint, col, x, y, size, rng);
         }
+    }
 
-        // Sand with gentle dunes.
-        using (var sand = new SKPath())
-        {
-            sand.MoveTo(-2, h + 2);
-            for (float x = -2; x <= w + 8; x += 8)
-                sand.LineTo(x, floorY + SandOffset(x, w, floorH));
-            sand.LineTo(w + 8, h + 2);
-            sand.Close();
-            using var sh = SKShader.CreateLinearGradient(new SKPoint(0, floorY - floorH * 0.2f), new SKPoint(0, h),
-                [ColorUtil.Mix(t.Sand, SKColors.White, 0.08f), t.Sand, t.SandDark], [0f, 0.35f, 1f], SKShaderTileMode.Clamp);
-            paint.Shader = sh;
-            c.DrawPath(sand, paint);
-            paint.Shader = null;
-        }
+    /// <summary>Sand with gentle dunes.</summary>
+    private static void PaintSand(SKCanvas c, SKPaint paint, AquariumTheme t, in AquariumGround plan)
+    {
+        int w = plan.W, h = plan.H;
+        using var sand = new SKPath();
+        sand.MoveTo(-2, h + 2);
+        for (float x = -2; x <= w + 8; x += 8)
+            sand.LineTo(x, plan.SandY(x));
+        sand.LineTo(w + 8, h + 2);
+        sand.Close();
+        using var sh = SKShader.CreateLinearGradient(new SKPoint(0, plan.FloorY - plan.FloorH * 0.2f), new SKPoint(0, h),
+            [ColorUtil.Mix(t.Sand, SKColors.White, 0.08f), t.Sand, t.SandDark], [0f, 0.35f, 1f], SKShaderTileMode.Clamp);
+        paint.Shader = sh;
+        c.DrawPath(sand, paint);
+        paint.Shader = null;
+    }
 
-        // Ripples and pebbles.
+    private static void PaintRipples(SKCanvas c, SKPaint paint, AquariumTheme t, in AquariumGround plan, Random rng)
+    {
+        int w = plan.W, h = plan.H;
+        float u = plan.U;
         paint.Style = SKPaintStyle.Stroke;
         paint.StrokeCap = SKStrokeCap.Round;
         int ripples = (int)(w / (u * 0.03f));
         for (int i = 0; i < ripples; i++)
         {
             float x = (float)rng.NextDouble() * w;
-            float top = floorY + SandOffset(x, w, floorH);
+            float top = plan.SandY(x);
             float y = top + (h - top) * (0.15f + 0.8f * (float)rng.NextDouble());
             float len = u * (0.02f + 0.04f * (float)rng.NextDouble());
             using var p = new SKPath();
@@ -238,11 +267,17 @@ internal static class AquariumPainter
             c.DrawPath(p, paint);
         }
         paint.Style = SKPaintStyle.Fill;
+    }
+
+    private static void PaintPebbles(SKCanvas c, SKPaint paint, AquariumTheme t, in AquariumGround plan, Random rng)
+    {
+        int w = plan.W, h = plan.H;
+        float u = plan.U;
         int pebbles = (int)(w / (u * 0.02f));
         for (int i = 0; i < pebbles; i++)
         {
             float x = (float)rng.NextDouble() * w;
-            float top = floorY + SandOffset(x, w, floorH);
+            float top = plan.SandY(x);
             float y = top + (h - top) * (0.1f + 0.9f * (float)rng.NextDouble());
             float r = u * (0.002f + 0.005f * (float)rng.NextDouble());
             var col = ColorUtil.Mix(t.Rock, t.Sand, (float)rng.NextDouble());
@@ -253,8 +288,10 @@ internal static class AquariumPainter
         }
     }
 
-    private static void PaintRock(SKCanvas c, SKPaint paint, AquariumTheme t, float cx, float cy, float rx, float ry, Random rng)
+    /// <summary>A rock standing at <paramref name="at"/>, <paramref name="rx"/> to each side and about <paramref name="ry"/> high.</summary>
+    private static void PaintRock(SKCanvas c, SKPaint paint, AquariumTheme t, SKPoint at, float rx, float ry, Random rng)
     {
+        float cx = at.X, cy = at.Y;
         using var path = new SKPath();
         const int n = 11;
         var pts = new SKPoint[n];

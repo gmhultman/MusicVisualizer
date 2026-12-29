@@ -24,7 +24,7 @@ public sealed class AudioEngine : IDisposable
     public void Configure(AudioSource source, string? microphoneId, float microphoneGain) =>
         _capture.Configure(source, microphoneId, microphoneGain);
 
-    public IReadOnlyList<AudioDeviceInfo> ListMicrophones() => _capture.ListMicrophones();
+    public static IReadOnlyList<AudioDeviceInfo> ListMicrophones() => AudioCapture.ListMicrophones();
 
     public AudioFrame Update(float dt)
     {

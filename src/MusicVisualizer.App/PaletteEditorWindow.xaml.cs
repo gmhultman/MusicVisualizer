@@ -23,8 +23,7 @@ public partial class PaletteEditorWindow : Window
         InitializeComponent();
 
         _takenNames = new HashSet<string>(Palette.All.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
-        foreach (var n in otherCustomNames)
-            if (!string.IsNullOrWhiteSpace(n)) _takenNames.Add(n.Trim());
+        foreach (var n in otherCustomNames.Where(n => !string.IsNullOrWhiteSpace(n))) _takenNames.Add(n.Trim());
 
         if (existing != null)
         {
@@ -59,8 +58,9 @@ public partial class PaletteEditorWindow : Window
     {
         const string baseName = "My palette";
         if (!_takenNames.Contains(baseName)) return baseName;
-        for (int i = 2; ; i++)
-            if (!_takenNames.Contains($"{baseName} {i}")) return $"{baseName} {i}";
+        int i = 2;
+        while (_takenNames.Contains($"{baseName} {i}")) i++;
+        return $"{baseName} {i}";
     }
 
     // ---------------------------------------------------------------- colours
@@ -129,10 +129,9 @@ public partial class PaletteEditorWindow : Window
     {
         if (SaveButton == null) return false; // during InitializeComponent
         var name = NameBox.Text.Trim();
-        string? error =
-            name.Length == 0 ? "Give the palette a name." :
-            _takenNames.Contains(name) ? $"There's already a palette called \"{name}\"." :
-            null;
+        string? error = null;
+        if (name.Length == 0) error = "Give the palette a name.";
+        else if (_takenNames.Contains(name)) error = $"There's already a palette called \"{name}\".";
 
         ErrorText.Text = error ?? "";
         ErrorText.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;

@@ -46,7 +46,7 @@ public sealed class IdleWatcher : IDisposable
     /// <summary>Tick count of the last keyboard or mouse input.</summary>
     public static uint LastInputTick()
     {
-        var info = new NativeMethods.LASTINPUTINFO { cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.LASTINPUTINFO>() };
+        var info = new NativeMethods.LastInputInfo { cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.LastInputInfo>() };
         return NativeMethods.GetLastInputInfo(ref info) ? info.dwTime : (uint)Environment.TickCount;
     }
 

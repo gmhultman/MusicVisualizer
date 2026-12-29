@@ -54,7 +54,7 @@ internal sealed class RainRoom : IDisposable
         float fh = pu * 0.05f * (0.85f + 0.3f * flick);
         _flame.BeginRow(_fire, wickY + pu * 0.004f, pu * 0.07f);
         float sway = pu * 0.004f * MathF.Sin(f.Time * 2.3f) + pu * 0.003f * (_flicker - 0.5f);
-        _flame.DrawTongue(c, wickX, wickY + pu * 0.004f, pu * 0.016f, fh, sway, pu * 0.002f * MathF.Sin(f.Time * 7f), f.Ctx.GlowCanvas, f.Ctx.Scale);
+        _flame.DrawTongue(c, new Tongue(wickX, wickY + pu * 0.004f, pu * 0.016f, fh, sway, pu * 0.002f * MathF.Sin(f.Time * 7f)), f.Ctx.GlowCanvas);
 
         if (f.Ctx.GlowCanvas is { } g)
         {

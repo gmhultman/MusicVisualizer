@@ -77,17 +77,33 @@ public sealed class FireworksVisualizer : IVisualizer
         public float ShellGravity => SkyHeight * 1.3f;
         public float SparkGravity => Unit * 0.15f;
         /// <summary>Typical burst radius for a full-strength burst.</summary>
-        public float BurstRadius => Strip ? Unit * 0.42f : Overlay ? Unit * 0.2f : Unit * 0.24f;
+        public float BurstRadius
+        {
+            get
+            {
+                if (Strip) return Unit * 0.42f;
+                return Unit * (Overlay ? 0.2f : 0.24f);
+            }
+        }
     }
+
+    /// <summary>How a spark looks and flies. Drag and gravity shape its path; the trail is in seconds of flight.</summary>
+    private readonly record struct SparkStyle(float Size, float Drag, float Gravity, float Trail, bool Twinkle = false);
+
+    /// <summary>One shell going off.</summary>
+    private readonly record struct Burst(float X, float Y, float Radius, float SparkSize, int Count, SKColor Primary, SKColor Secondary);
+
+    /// <summary>Building sizes as fractions of the horizon height and the width.</summary>
+    private readonly record struct SkylineStyle(float MinH, float MaxH, float MinW, float MaxW, bool Antennas);
 
     public void Render(in RenderContext ctx)
     {
         float w = ctx.Width, h = ctx.Height, dt = ctx.Dt;
-        var frame = ctx.Frame;
         _time += dt;
 
         bool strip = h < w * 0.35f;
-        float horizon = ctx.Overlay ? h : h * (strip ? 0.86f : 0.8f);
+        float windowHorizon = h * (strip ? 0.86f : 0.8f);
+        float horizon = ctx.Overlay ? h : windowHorizon;
         var L = new Layout(w, h, horizon, strip ? h : MathF.Min(w, h), h * (strip ? 0.04f : 0.06f), strip, ctx.Overlay);
 
         UpdateLaunches(L, ctx, dt);
@@ -96,13 +112,13 @@ public sealed class FireworksVisualizer : IVisualizer
         if (!ctx.Overlay)
         {
             EnsureBackdrop(L, ctx.Palette, ctx.Scale);
-            DrawSky(ctx, L);
+            DrawSky(ctx);
         }
 
         UpdateAndDrawSparks(ctx, L, dt);
         DrawShells(ctx, L);
 
-        if (!ctx.Overlay) DrawCityAndWater(ctx, L);
+        if (!ctx.Overlay) DrawCityAndWater(ctx);
 
         DrawFlashes(ctx, dt);
     }
@@ -131,7 +147,7 @@ public sealed class FireworksVisualizer : IVisualizer
         int bursts = frame.BeatStrength > 0.8f ? 2 : 1;
         for (int b = 0; b < bursts; b++)
         {
-            int shell = HighestShell(L);
+            int shell = HighestShell();
             if (shell >= 0)
             {
                 _shellAlive[shell] = false;
@@ -149,7 +165,7 @@ public sealed class FireworksVisualizer : IVisualizer
     }
 
     /// <summary>The rising shell that has climbed furthest towards its peak, or -1 if none is high enough to look right.</summary>
-    private int HighestShell(in Layout L)
+    private int HighestShell()
     {
         int best = -1;
         float bestProgress = 0.55f;
@@ -194,7 +210,7 @@ public sealed class FireworksVisualizer : IVisualizer
             {
                 _sTrailDebt[i] -= 1f;
                 Spawn(_sx[i] + (Rand() - 0.5f) * s * 2, _sy[i], (Rand() - 0.5f) * L.Unit * 0.03f, _svy[i] * 0.1f + L.Unit * 0.02f,
-                      0.25f + 0.3f * Rand(), (0.8f + 0.6f * Rand()) * s, 3f, 0.6f, 0.02f, new SKColor(255, 196, 120), false);
+                      0.25f + 0.3f * Rand(), new SparkStyle((0.8f + 0.6f * Rand()) * s, 3f, 0.6f, 0.02f), new SKColor(255, 196, 120));
             }
 
             // Reached the top without a beat: a small, soft burst.
@@ -217,88 +233,14 @@ public sealed class FireworksVisualizer : IVisualizer
         SKColor secondary = Brighten(palette.Sample(Rand()));
         bool twoTone = Rand() < 0.4f;
 
+        var burst = new Burst(x, y, radius, sizeBase, count, primary, secondary);
         var kind = PickKind(strength);
         switch (kind)
         {
-            case BurstKind.Peony:
-            case BurstKind.Chrysanthemum:
-            case BurstKind.Glitter:
-            {
-                bool chrys = kind == BurstKind.Chrysanthemum, glitter = kind == BurstKind.Glitter;
-                float drag = chrys ? 1.8f : glitter ? 2.0f : 2.4f;
-                float speed = radius * drag;
-                for (int i = 0; i < count; i++)
-                {
-                    var (dx, dy) = SphereDirection();
-                    float m = MathF.Sqrt(dx * dx + dy * dy);
-                    var c = twoTone && m < 0.55f ? secondary : glitter ? ColorUtil.Mix(primary, SKColors.White, 0.45f) : primary;
-                    float v = speed * (0.92f + 0.12f * Rand());
-                    Spawn(x, y, dx * v, dy * v,
-                          (chrys ? 1.6f : glitter ? 1.7f : 1.1f) + 0.6f * Rand(),
-                          sizeBase * (glitter ? 0.9f : 1f), drag, 1f, chrys ? 0.09f : 0.045f, c, glitter);
-                }
-                break;
-            }
-            case BurstKind.Ring:
-            {
-                float tilt = 0.3f + 0.7f * Rand(), rot = Rand() * MathF.Tau;
-                float cr = MathF.Cos(rot), sr = MathF.Sin(rot);
-                const float drag = 2.4f;
-                float speed = radius * drag;
-                int n = count * 3 / 4;
-                for (int i = 0; i < n; i++)
-                {
-                    float a = i * MathF.Tau / n;
-                    float ex = MathF.Cos(a), ey = MathF.Sin(a) * tilt;
-                    float dx = ex * cr - ey * sr, dy = ex * sr + ey * cr;
-                    Spawn(x, y, dx * speed, dy * speed, 1.2f + 0.4f * Rand(), sizeBase * 1.1f, drag, 1f, 0.05f, primary, false);
-                }
-                for (int i = 0; i < count / 4; i++) // a small core in the other colour
-                {
-                    var (dx, dy) = SphereDirection();
-                    float v = speed * 0.3f;
-                    Spawn(x, y, dx * v, dy * v, 0.9f + 0.4f * Rand(), sizeBase, drag, 1f, 0.04f, secondary, false);
-                }
-                break;
-            }
-            case BurstKind.Willow:
-            {
-                const float drag = 1.5f;
-                float speed = radius * drag * 0.8f;
-                var gold = ColorUtil.Mix(primary, new SKColor(255, 200, 110), 0.65f);
-                for (int i = 0; i < count * 4 / 5; i++)
-                {
-                    var (dx, dy) = SphereDirection();
-                    float v = speed * (0.9f + 0.15f * Rand());
-                    Spawn(x, y, dx * v, dy * v, 2.4f + 0.9f * Rand(), sizeBase * 0.85f, drag, 1.8f, 0.1f, gold, Rand() < 0.3f);
-                }
-                break;
-            }
-            case BurstKind.Palm:
-            {
-                int arms = 6 + _rng.Next(4);
-                const float drag = 1.6f;
-                float speed = radius * drag * 1.1f;
-                float offset = Rand() * MathF.Tau;
-                for (int a = 0; a < arms; a++)
-                {
-                    float ang = offset + a * MathF.Tau / arms + (Rand() - 0.5f) * 0.25f;
-                    float dx = MathF.Cos(ang), dy = MathF.Sin(ang);
-                    for (int k = 0; k < 10; k++)
-                    {
-                        float v = speed * (0.5f + 0.05f * k + 0.05f * Rand());
-                        Spawn(x, y, dx * v, dy * v, 1.5f + 0.6f * Rand(), sizeBase * 1.4f, drag, 1.4f, 0.16f,
-                              k > 6 ? ColorUtil.Mix(primary, SKColors.White, 0.35f) : primary, false);
-                    }
-                }
-                for (int i = 0; i < count / 4; i++)
-                {
-                    var (dx, dy) = SphereDirection();
-                    float v = speed * 0.45f;
-                    Spawn(x, y, dx * v, dy * v, 1.2f + 0.8f * Rand(), sizeBase * 0.8f, 2.2f, 1f, 0.03f, secondary, true);
-                }
-                break;
-            }
+            case BurstKind.Ring: RingBurst(burst); break;
+            case BurstKind.Willow: WillowBurst(burst); break;
+            case BurstKind.Palm: PalmBurst(burst); break;
+            default: RoundBurst(burst, kind, twoTone); break;
         }
 
         // A flash of light at the burst point.
@@ -312,11 +254,98 @@ public sealed class FireworksVisualizer : IVisualizer
         _ft[f] = 1f;
     }
 
+    /// <summary>Peony, chrysanthemum (long trails) or glitter (pale and twinkling): a full ball of sparks.</summary>
+    private void RoundBurst(in Burst b, BurstKind kind, bool twoTone)
+    {
+        bool glitter = kind == BurstKind.Glitter;
+        var (drag, life) = kind switch
+        {
+            BurstKind.Chrysanthemum => (1.8f, 1.6f),
+            BurstKind.Glitter => (2.0f, 1.7f),
+            _ => (2.4f, 1.1f),
+        };
+        float speed = b.Radius * drag;
+        var outer = glitter ? ColorUtil.Mix(b.Primary, SKColors.White, 0.45f) : b.Primary;
+        var style = new SparkStyle(b.SparkSize * (glitter ? 0.9f : 1f), drag, 1f, kind == BurstKind.Chrysanthemum ? 0.09f : 0.045f, glitter);
+        for (int i = 0; i < b.Count; i++)
+        {
+            var (dx, dy) = SphereDirection();
+            float m = MathF.Sqrt(dx * dx + dy * dy);
+            var c = twoTone && m < 0.55f ? b.Secondary : outer;
+            float v = speed * (0.92f + 0.12f * Rand());
+            Spawn(b.X, b.Y, dx * v, dy * v, life + 0.6f * Rand(), style, c);
+        }
+    }
+
+    private void RingBurst(in Burst b)
+    {
+        float tilt = 0.3f + 0.7f * Rand(), rot = Rand() * MathF.Tau;
+        float cr = MathF.Cos(rot), sr = MathF.Sin(rot);
+        const float drag = 2.4f;
+        float speed = b.Radius * drag;
+        int n = b.Count * 3 / 4;
+        var ring = new SparkStyle(b.SparkSize * 1.1f, drag, 1f, 0.05f);
+        for (int i = 0; i < n; i++)
+        {
+            float a = i * MathF.Tau / n;
+            float ex = MathF.Cos(a), ey = MathF.Sin(a) * tilt;
+            float dx = ex * cr - ey * sr, dy = ex * sr + ey * cr;
+            Spawn(b.X, b.Y, dx * speed, dy * speed, 1.2f + 0.4f * Rand(), ring, b.Primary);
+        }
+        var core = new SparkStyle(b.SparkSize, drag, 1f, 0.04f);
+        for (int i = 0; i < b.Count / 4; i++) // a small core in the other colour
+        {
+            var (dx, dy) = SphereDirection();
+            float v = speed * 0.3f;
+            Spawn(b.X, b.Y, dx * v, dy * v, 0.9f + 0.4f * Rand(), core, b.Secondary);
+        }
+    }
+
+    private void WillowBurst(in Burst b)
+    {
+        const float drag = 1.5f;
+        float speed = b.Radius * drag * 0.8f;
+        var gold = ColorUtil.Mix(b.Primary, new SKColor(255, 200, 110), 0.65f);
+        var style = new SparkStyle(b.SparkSize * 0.85f, drag, 1.8f, 0.1f);
+        for (int i = 0; i < b.Count * 4 / 5; i++)
+        {
+            var (dx, dy) = SphereDirection();
+            float v = speed * (0.9f + 0.15f * Rand());
+            Spawn(b.X, b.Y, dx * v, dy * v, 2.4f + 0.9f * Rand(), style with { Twinkle = Rand() < 0.3f }, gold);
+        }
+    }
+
+    private void PalmBurst(in Burst b)
+    {
+        int arms = 6 + _rng.Next(4);
+        const float drag = 1.6f;
+        float speed = b.Radius * drag * 1.1f;
+        float offset = Rand() * MathF.Tau;
+        var frond = new SparkStyle(b.SparkSize * 1.4f, drag, 1.4f, 0.16f);
+        for (int a = 0; a < arms; a++)
+        {
+            float ang = offset + a * MathF.Tau / arms + (Rand() - 0.5f) * 0.25f;
+            float dx = MathF.Cos(ang), dy = MathF.Sin(ang);
+            for (int k = 0; k < 10; k++)
+            {
+                float v = speed * (0.5f + 0.05f * k + 0.05f * Rand());
+                Spawn(b.X, b.Y, dx * v, dy * v, 1.5f + 0.6f * Rand(), frond, k > 6 ? ColorUtil.Mix(b.Primary, SKColors.White, 0.35f) : b.Primary);
+            }
+        }
+        var core = new SparkStyle(b.SparkSize * 0.8f, 2.2f, 1f, 0.03f, true);
+        for (int i = 0; i < b.Count / 4; i++)
+        {
+            var (dx, dy) = SphereDirection();
+            float v = speed * 0.45f;
+            Spawn(b.X, b.Y, dx * v, dy * v, 1.2f + 0.8f * Rand(), core, b.Secondary);
+        }
+    }
+
     private BurstKind PickKind(float strength)
     {
         float r = Rand();
         if (strength < 0.4f) // soft pops: smaller, gentler shapes
-            return r < 0.4f ? BurstKind.Willow : r < 0.75f ? BurstKind.Peony : BurstKind.Glitter;
+            return r switch { < 0.4f => BurstKind.Willow, < 0.75f => BurstKind.Peony, _ => BurstKind.Glitter };
         return r switch
         {
             < 0.26f => BurstKind.Peony,
@@ -337,14 +366,14 @@ public sealed class FireworksVisualizer : IVisualizer
         return (MathF.Cos(a) * r, MathF.Sin(a) * r);
     }
 
-    private void Spawn(float x, float y, float vx, float vy, float life, float size, float drag, float grav, float trail, SKColor color, bool twinkle)
+    private void Spawn(float x, float y, float vx, float vy, float life, in SparkStyle style, SKColor color)
     {
         int i = _nextSpark;
         _nextSpark = (_nextSpark + 1) % MaxSparks;
         _x[i] = x; _y[i] = y; _vx[i] = vx; _vy[i] = vy;
         _life[i] = _maxLife[i] = life;
-        _size[i] = size; _drag[i] = drag; _grav[i] = grav; _trail[i] = trail;
-        _color[i] = color; _twinkle[i] = twinkle;
+        _size[i] = style.Size; _drag[i] = style.Drag; _grav[i] = style.Gravity; _trail[i] = style.Trail;
+        _color[i] = color; _twinkle[i] = style.Twinkle;
     }
 
     // ------------------------------------------------------------------ drawing
@@ -365,15 +394,10 @@ public sealed class FireworksVisualizer : IVisualizer
             _life[i] -= dt;
             if (_life[i] <= 0) continue;
 
-            float drag = MathF.Exp(-_drag[i] * dt);
-            _vx[i] *= drag;
-            _vy[i] = _vy[i] * drag + g * _grav[i] * dt;
-            _x[i] += _vx[i] * dt;
-            _y[i] += _vy[i] * dt;
+            MoveSpark(i, g, dt);
 
             float t = _life[i] / _maxLife[i];
-            float alpha = MathF.Min(1f, t / 0.35f);
-            if (_twinkle[i] && t < 0.75f) alpha *= Rand() < 0.4f + 0.3f * treble ? 1f : 0.12f;
+            float alpha = SparkAlpha(i, t, treble);
             if (alpha < 0.02f) continue;
 
             float size = _size[i] * (0.45f + 0.55f * t);
@@ -399,6 +423,23 @@ public sealed class FireworksVisualizer : IVisualizer
                 canvas.DrawLine(tx + dx, rty, _x[i] + dx, ry, _streak);
             }
         }
+    }
+
+    private void MoveSpark(int i, float gravity, float dt)
+    {
+        float drag = MathF.Exp(-_drag[i] * dt);
+        _vx[i] *= drag;
+        _vy[i] = _vy[i] * drag + gravity * _grav[i] * dt;
+        _x[i] += _vx[i] * dt;
+        _y[i] += _vy[i] * dt;
+    }
+
+    /// <summary>Fades out over the last third of its life; glitter flickers too, less so when the treble is strong.</summary>
+    private float SparkAlpha(int i, float t, float treble)
+    {
+        float alpha = MathF.Min(1f, t / 0.35f);
+        if (_twinkle[i] && t < 0.75f) alpha *= Rand() < 0.4f + 0.3f * treble ? 1f : 0.12f;
+        return alpha;
     }
 
     private void DrawShells(in RenderContext ctx, in Layout L)
@@ -441,12 +482,12 @@ public sealed class FireworksVisualizer : IVisualizer
         }
     }
 
-    private void DrawSky(in RenderContext ctx, in Layout L)
+    private void DrawSky(in RenderContext ctx)
     {
         if (_skyImage != null) ctx.Canvas.DrawImage(_skyImage, 0, 0);
     }
 
-    private void DrawCityAndWater(in RenderContext ctx, in Layout L)
+    private void DrawCityAndWater(in RenderContext ctx)
     {
         if (_cityImage != null) ctx.Canvas.DrawImage(_cityImage, 0, _cityTop);
     }
@@ -490,8 +531,8 @@ public sealed class FireworksVisualizer : IVisualizer
         using var backSkyline = new SKPath();
         using var frontSkyline = new SKPath();
         var windows = new List<SKRect>();
-        BuildSkyline(backSkyline, null, L, rng, minH: 0.07f, maxH: 0.2f, minW: 0.025f, maxW: 0.06f, antennas: false);
-        BuildSkyline(frontSkyline, windows, L, rng, minH: 0.03f, maxH: 0.14f, minW: 0.02f, maxW: 0.05f, antennas: true);
+        BuildSkyline(backSkyline, null, L, rng, new SkylineStyle(MinH: 0.07f, MaxH: 0.2f, MinW: 0.025f, MaxW: 0.06f, Antennas: false));
+        BuildSkyline(frontSkyline, windows, L, rng, new SkylineStyle(MinH: 0.03f, MaxH: 0.14f, MinW: 0.02f, MaxW: 0.05f, Antennas: true));
 
         _cityImage?.Dispose();
         // Tallest building with antenna: 0.2 + 25%, plus a margin.
@@ -555,9 +596,8 @@ public sealed class FireworksVisualizer : IVisualizer
     /// <summary>How much the sky is squashed vertically when reflected in the water.</summary>
     private static float ReflectionSquash(in Layout L) => (L.H - L.Horizon) / L.Horizon * 0.95f;
 
-    private static void BuildSkyline(SKPath path, List<SKRect>? windows, in Layout L, Random rng, float minH, float maxH, float minW, float maxW, bool antennas)
+    private static void BuildSkyline(SKPath path, List<SKRect>? windows, in Layout L, Random rng, in SkylineStyle style)
     {
-        float R() => (float)rng.NextDouble();
         float baseY = L.Horizon;
         float cell = MathF.Max(3f, L.Unit * 0.009f);
 
@@ -565,37 +605,44 @@ public sealed class FireworksVisualizer : IVisualizer
         float x = 0;
         while (x < L.W)
         {
-            float bw = L.W * (minW + (maxW - minW) * R());
+            float bw = L.W * (style.MinW + (style.MaxW - style.MinW) * Next(rng));
             // Taller buildings near the middle, lower towards the edges.
             float centre = 1f - MathF.Abs((x + bw / 2) / L.W - 0.5f) * 1.1f;
-            float bh = L.Horizon * (minH + (maxH - minH) * R() * (0.5f + 0.5f * centre));
+            float bh = L.Horizon * (style.MinH + (style.MaxH - style.MinH) * Next(rng) * (0.5f + 0.5f * centre));
             float top = baseY - bh;
 
             path.LineTo(x, top);
-            if (antennas && bh > L.Horizon * maxH * 0.7f && R() < 0.5f)
-            {
-                float ax = x + bw * (0.3f + 0.4f * R());
-                float aw = MathF.Max(1f, bw * 0.06f);
-                path.LineTo(ax - aw, top);
-                path.LineTo(ax - aw, top - bh * 0.25f);
-                path.LineTo(ax + aw, top - bh * 0.25f);
-                path.LineTo(ax + aw, top);
-            }
+            if (style.Antennas && bh > L.Horizon * style.MaxH * 0.7f && Next(rng) < 0.5f)
+                AddAntenna(path, x + bw * (0.3f + 0.4f * Next(rng)), MathF.Max(1f, bw * 0.06f), top, bh * 0.25f);
             path.LineTo(x + bw, top);
             path.LineTo(x + bw, baseY);
 
-            if (windows != null)
-            {
-                for (float wy = top + cell; wy < baseY - cell; wy += cell * 1.6f)
-                    for (float wx = x + cell * 0.7f; wx < x + bw - cell * 0.7f; wx += cell * 1.4f)
-                        if (R() < 0.13f)
-                            windows.Add(new SKRect(wx, wy, wx + cell * 0.55f, wy + cell * 0.7f));
-            }
+            if (windows != null) AddWindows(windows, new SKRect(x, top, x + bw, baseY), cell, rng);
             x += bw;
         }
         path.LineTo(L.W, baseY);
         path.Close();
     }
+
+    /// <summary>Adds a mast (of half-width <paramref name="aw"/>) to the roof line being drawn.</summary>
+    private static void AddAntenna(SKPath path, float ax, float aw, float roof, float height)
+    {
+        path.LineTo(ax - aw, roof);
+        path.LineTo(ax - aw, roof - height);
+        path.LineTo(ax + aw, roof - height);
+        path.LineTo(ax + aw, roof);
+    }
+
+    /// <summary>Lights a few windows, at random, on a grid across the front of a building.</summary>
+    private static void AddWindows(List<SKRect> windows, SKRect building, float cell, Random rng)
+    {
+        for (float wy = building.Top + cell; wy < building.Bottom - cell; wy += cell * 1.6f)
+            for (float wx = building.Left + cell * 0.7f; wx < building.Right - cell * 0.7f; wx += cell * 1.4f)
+                if (Next(rng) < 0.13f)
+                    windows.Add(new SKRect(wx, wy, wx + cell * 0.55f, wy + cell * 0.7f));
+    }
+
+    private static float Next(Random rng) => (float)rng.NextDouble();
 
     // ------------------------------------------------------------------ helpers
 

@@ -36,6 +36,7 @@ public sealed class ParticlesVisualizer : IVisualizer
         // In a short, wide strip (bottom overlay) particles rise from the bottom edge instead of the centre.
         bool strip = h < w * 0.35f;
         float cx = w / 2, cy = h / 2;
+        var area = new SpawnArea(strip, w, h, frame.Bands.Length, ctx.Scale);
         float baseSpeed = strip ? h * 1.1f : size * 0.55f;
 
         if (frame.Beat)
@@ -44,8 +45,8 @@ public sealed class ParticlesVisualizer : IVisualizer
             for (int i = 0; i < count; i++)
             {
                 int band = _rng.Next(frame.Bands.Length / 3); // bursts are bass-coloured
-                Spawn(strip, w, h, cx, cy, baseSpeed * (0.7f + 0.9f * frame.Bass) * (0.4f + (float)_rng.NextDouble()),
-                      band, frame.Bands.Length, ctx.Scale, 1.0f + frame.BeatStrength);
+                Spawn(area, baseSpeed * (0.7f + 0.9f * frame.Bass) * (0.4f + (float)_rng.NextDouble()),
+                      band, 1.0f + frame.BeatStrength);
             }
         }
 
@@ -57,8 +58,7 @@ public sealed class ParticlesVisualizer : IVisualizer
             int band = _rng.Next(frame.Bands.Length);
             float v = frame.Bands[band];
             if (v < 0.2f) continue;
-            Spawn(strip, w, h, cx, cy, baseSpeed * (0.25f + 0.8f * v) * (0.6f + 0.6f * (float)_rng.NextDouble()),
-                  band, frame.Bands.Length, ctx.Scale, 0.7f);
+            Spawn(area, baseSpeed * (0.25f + 0.8f * v) * (0.6f + 0.6f * (float)_rng.NextDouble()), band, 0.7f);
         }
 
         // Core glow (centre mode only).
@@ -97,8 +97,12 @@ public sealed class ParticlesVisualizer : IVisualizer
         }
     }
 
-    private void Spawn(bool strip, float w, float h, float cx, float cy, float speed, int band, int bandCount, float scale, float sizeMul)
+    /// <summary>What every spawn in a frame shares.</summary>
+    private readonly record struct SpawnArea(bool Strip, float Width, float Height, int BandCount, float Scale);
+
+    private void Spawn(in SpawnArea area, float speed, int band, float sizeMul)
     {
+        var (strip, w, h, bandCount, scale) = area;
         int i = _next;
         _next = (_next + 1) % MaxParticles;
 
@@ -116,8 +120,8 @@ public sealed class ParticlesVisualizer : IVisualizer
         {
             float a = (float)(_rng.NextDouble() * MathF.Tau);
             float r = MathF.Min(w, h) * 0.04f * (float)_rng.NextDouble();
-            _x[i] = cx + MathF.Cos(a) * r;
-            _y[i] = cy + MathF.Sin(a) * r;
+            _x[i] = w / 2 + MathF.Cos(a) * r;
+            _y[i] = h / 2 + MathF.Sin(a) * r;
             _vx[i] = MathF.Cos(a) * speed;
             _vy[i] = MathF.Sin(a) * speed;
         }

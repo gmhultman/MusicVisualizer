@@ -46,34 +46,22 @@ internal sealed class RainAtlas : IDisposable
         SKRect Cell(int w, int h) { var r = new SKRect(x, Gap, x + w, Gap + h); x += w + Gap; return r; }
 
         Drop = Cell(s, s);
-        using (var p = RoundPath(Drop)) WindowDrop(c, p, Drop, fill);
+        using (var p = RoundPath(Drop)) WindowDrop(c, p, fill);
         DropSlide = Cell(s, slideH);
-        using (var p = SlidePath(DropSlide)) WindowDrop(c, p, DropSlide, fill);
+        using (var p = SlidePath(DropSlide)) WindowDrop(c, p, fill);
         Bead = Cell(s, s);
-        using (var p = RoundPath(Bead)) WindowDrop(c, p, Bead, fill);
+        using (var p = RoundPath(Bead)) WindowDrop(c, p, fill);
 
         DropO = Cell(s, s);
-        using (var p = RoundPath(DropO)) OverlayDrop(c, p, DropO, fill, stroke);
+        using (var p = RoundPath(DropO)) OverlayDrop(c, p, fill, stroke);
         DropSlideO = Cell(s, slideH);
-        using (var p = SlidePath(DropSlideO)) OverlayDrop(c, p, DropSlideO, fill, stroke);
+        using (var p = SlidePath(DropSlideO)) OverlayDrop(c, p, fill, stroke);
         BeadO = Cell(s, s);
-        using (var p = RoundPath(BeadO)) OverlayDrop(c, p, BeadO, fill, stroke);
+        using (var p = RoundPath(BeadO)) OverlayDrop(c, p, fill, stroke);
 
         // Splash: a thin ring with a few specks flung outwards.
         Splash = Cell(s, s);
-        {
-            float cx = Splash.MidX, cy = Splash.MidY, r = s * 0.3f;
-            stroke.Color = new SKColor(255, 255, 255, 200);
-            stroke.StrokeWidth = MathF.Max(1f, s * 0.05f);
-            c.DrawCircle(cx, cy, r, stroke);
-            fill.Color = SKColors.White;
-            for (int k = 0; k < 7; k++)
-            {
-                float a = MathF.Tau * k / 7f + 0.4f;
-                float d = r * (1.3f + 0.25f * (k % 3));
-                c.DrawCircle(cx + MathF.Cos(a) * d, cy + MathF.Sin(a) * d, MathF.Max(0.8f, s * 0.035f), fill);
-            }
-        }
+        PaintSplash(c, fill, stroke, s);
 
         // Bokeh: an out-of-focus light, a soft disc with a slightly brighter rim.
         Bokeh = Cell(s, s);
@@ -87,6 +75,21 @@ internal sealed class RainAtlas : IDisposable
         }
 
         Image = surface.Snapshot();
+    }
+
+    private void PaintSplash(SKCanvas c, SKPaint fill, SKPaint stroke, int s)
+    {
+        float cx = Splash.MidX, cy = Splash.MidY, r = s * 0.3f;
+        stroke.Color = new SKColor(255, 255, 255, 200);
+        stroke.StrokeWidth = MathF.Max(1f, s * 0.05f);
+        c.DrawCircle(cx, cy, r, stroke);
+        fill.Color = SKColors.White;
+        for (int k = 0; k < 7; k++)
+        {
+            float a = MathF.Tau * k / 7f + 0.4f;
+            float d = r * (1.3f + 0.25f * (k % 3));
+            c.DrawCircle(cx + MathF.Cos(a) * d, cy + MathF.Sin(a) * d, MathF.Max(0.8f, s * 0.035f), fill);
+        }
     }
 
     private static SKPath RoundPath(SKRect cell)
@@ -109,7 +112,7 @@ internal sealed class RainAtlas : IDisposable
         return p;
     }
 
-    private static void WindowDrop(SKCanvas c, SKPath path, SKRect cell, SKPaint fill)
+    private static void WindowDrop(SKCanvas c, SKPath path, SKPaint fill)
     {
         var b = path.Bounds;
         c.Save();
@@ -138,7 +141,7 @@ internal sealed class RainAtlas : IDisposable
         c.DrawOval(b.Left + w * 0.32f, b.Bottom - w * 0.72f, w * 0.1f, w * 0.08f, fill);
     }
 
-    private static void OverlayDrop(SKCanvas c, SKPath path, SKRect cell, SKPaint fill, SKPaint stroke)
+    private static void OverlayDrop(SKCanvas c, SKPath path, SKPaint fill, SKPaint stroke)
     {
         var b = path.Bounds;
         float w = b.Width;

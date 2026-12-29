@@ -88,7 +88,6 @@ public sealed class FireplaceVisualizer : IVisualizer
         _wind *= MathF.Exp(-ctx.Dt * 1.5f);
         if (ctx.Frame.Beat)
             _wind += (_rng.Next(2) == 0 ? -1 : 1) * 0.06f * ctx.Frame.BeatStrength;
-        EnsureHalo();
 
         if (ctx.Overlay)
         {
@@ -100,7 +99,7 @@ public sealed class FireplaceVisualizer : IVisualizer
             return;
         }
 
-        EnsureScene(ctx.Width, ctx.Height, ctx.Scale);
+        EnsureScene(ctx.Width, ctx.Height);
         DrawRoom(ctx);
     }
 
@@ -110,7 +109,7 @@ public sealed class FireplaceVisualizer : IVisualizer
     {
         public float W, H, U, Cx, FloorY;
         public SKRect Chimney, Mantle, Firebox, Hearth;
-        public float MantleTop, MantleBottom, FireboxArchTop, LogTop;
+        public float MantleTop, MantleBottom, LogTop;
         public SKRect[] Windows;
         public float[] HookX;
         public SKPoint Wreath;
@@ -130,7 +129,6 @@ public sealed class FireplaceVisualizer : IVisualizer
         float hearthTop = l.FloorY - 0.035f * u;
         l.Hearth = new SKRect(cx - 0.40f * u, hearthTop, cx + 0.40f * u, l.FloorY + 0.02f * u);
         l.Firebox = new SKRect(cx - 0.235f * u, l.MantleBottom + 0.10f * u, cx + 0.235f * u, hearthTop);
-        l.FireboxArchTop = l.Firebox.Top;
         l.LogTop = hearthTop - 0.045f * u;
 
         float winW = 0.24f * u, winH = 0.34f * u, gap = 0.13f * u;
@@ -152,9 +150,9 @@ public sealed class FireplaceVisualizer : IVisualizer
 
     // ================================================================ static scene (cached)
 
-    private void EnsureScene(float w, float h, float scale)
+    private void EnsureScene(float w, float h)
     {
-        if (_dimRoom != null && w == _cacheW && h == _cacheH) return;
+        if (_dimRoom != null && FloatUtil.Same(w, _cacheW) && FloatUtil.Same(h, _cacheH)) return;
         _cacheW = w;
         _cacheH = h;
         _l = ComputeLayout(w, h);
@@ -162,13 +160,13 @@ public sealed class FireplaceVisualizer : IVisualizer
         var info = new SKImageInfo((int)w, (int)h, SKColorType.Bgra8888, SKAlphaType.Opaque);
         using (var surface = SKSurface.Create(info))
         {
-            PaintRoom(surface.Canvas, scale, lit: false);
+            PaintRoom(surface.Canvas, lit: false);
             _dimRoom?.Dispose();
             _dimRoom = surface.Snapshot();
         }
         using (var surface = SKSurface.Create(info))
         {
-            PaintRoom(surface.Canvas, scale, lit: true);
+            PaintRoom(surface.Canvas, lit: true);
             _litRoom?.Dispose();
             _litRoom = surface.Snapshot();
         }
@@ -183,7 +181,7 @@ public sealed class FireplaceVisualizer : IVisualizer
         BuildStockingPaths();
     }
 
-    private void PaintRoom(SKCanvas c, float scale, bool lit)
+    private void PaintRoom(SKCanvas c, bool lit)
     {
         var l = _l;
         var rng = new Random(42); // same random details in both versions
@@ -191,7 +189,7 @@ public sealed class FireplaceVisualizer : IVisualizer
 
         PaintLogWall(c, rng);
         for (int i = 0; i < l.Windows.Length; i++) PaintWindow(c, l.Windows[i], 100 + i, viewOnly: false);
-        PaintFloorAndRug(c, rng);
+        PaintFloorAndRug(c);
         PaintChimney(c, rng);
         PaintMantle(c);
         PaintWreath(c, rng);
@@ -381,7 +379,7 @@ public sealed class FireplaceVisualizer : IVisualizer
         c.DrawRoundRect(sill, frameW * 0.2f, frameW * 0.2f, wood);
     }
 
-    private void PaintFloorAndRug(SKCanvas c, Random rng)
+    private void PaintFloorAndRug(SKCanvas c)
     {
         var l = _l;
         float floorH = l.H - l.FloorY;
@@ -551,7 +549,7 @@ public sealed class FireplaceVisualizer : IVisualizer
             {
                 float a = i * MathF.Tau / n + layer * 0.37f;
                 float rr = r * (0.82f + 0.12f * layer + 0.08f * (float)rng.NextDouble());
-                leaf.Color = layer == 2 ? PineLight : layer == 1 ? new SKColor(0x22, 0x5E, 0x38) : Pine;
+                leaf.Color = layer switch { 2 => PineLight, 1 => new SKColor(0x22, 0x5E, 0x38), _ => Pine };
                 float bx = cx + MathF.Cos(a) * rr, by = cy + MathF.Sin(a) * rr;
                 c.Save();
                 c.RotateRadians(a + MathF.PI / 2 + 0.6f, bx, by);
@@ -602,7 +600,7 @@ public sealed class FireplaceVisualizer : IVisualizer
                 var p = SwagPoint(x0, x1, m.Bottom, u, t);
                 for (int j = 0; j < 2; j++)
                 {
-                    leaf.Color = (k + j) % 3 == 0 ? PineLight : (k + j) % 3 == 1 ? Pine : new SKColor(0x24, 0x5C, 0x37);
+                    leaf.Color = ((k + j) % 3) switch { 0 => PineLight, 1 => Pine, _ => new SKColor(0x24, 0x5C, 0x37) };
                     float a = (float)(rng.NextDouble() * MathF.Tau);
                     float ox = MathF.Cos(a) * u * 0.008f, oy = MathF.Sin(a) * u * 0.008f;
                     c.Save();
@@ -713,7 +711,7 @@ public sealed class FireplaceVisualizer : IVisualizer
             float centre = 1f - Mirror(i, _backFlames.Count) * 0.45f; // taller in the middle
             float tw = span / 2.5f;
             float th = maxH * 1.25f * centre * _backFlames.Height(i);
-            _flames.DrawTongue(c, x, baseY, tw, th, _backFlames.Sway(i) * tw * 0.6f, _backFlames.Wiggle(i) * tw, layers: 2);
+            _flames.DrawTongue(c, new Tongue(x, baseY, tw, th, _backFlames.Sway(i) * tw * 0.6f, _backFlames.Wiggle(i) * tw), layers: 2);
         }
         _flames.BeginRow(_firePalette, baseY, maxH * 0.95f);
         for (int i = 0; i < _frontFlames.Count; i++)
@@ -722,7 +720,7 @@ public sealed class FireplaceVisualizer : IVisualizer
             float centre = 1f - Mirror(i, _frontFlames.Count) * 0.4f;
             float tw = span / 2.9f;
             float th = maxH * 0.95f * centre * _frontFlames.Height(i);
-            _flames.DrawTongue(c, x, baseY, tw, th, _frontFlames.Sway(i) * tw * 0.6f, _frontFlames.Wiggle(i) * tw);
+            _flames.DrawTongue(c, new Tongue(x, baseY, tw, th, _frontFlames.Sway(i) * tw * 0.6f, _frontFlames.Wiggle(i) * tw));
         }
 
         // Logs in front, their undersides glowing like coals.
@@ -804,76 +802,87 @@ public sealed class FireplaceVisualizer : IVisualizer
     private void DrawStockings(in RenderContext ctx)
     {
         var c = ctx.Canvas;
-        var frame = ctx.Frame;
-        var bands = frame.Bands;
-        int n = bands.Length;
-        float dt = Math.Min(ctx.Dt, 0.05f);
-        float u = _l.U;
         using var firelight = SKColorFilter.CreateBlendMode(new SKColor(232, 178, 138), SKBlendMode.Modulate);
         _fill.ColorFilter = firelight;
 
         for (int i = 0; i < StockingCount; i++)
         {
-            // Each stocking listens to its own quarter of the spectrum (left = bass).
-            int lo = (int)(i / (float)StockingCount * n * 0.8f), hi = (int)((i + 1) / (float)StockingCount * n * 0.8f);
-            float v = 0;
-            for (int b = lo; b < hi; b++) v = MathF.Max(v, bands[b]);
-
-            // Damped spring, jostled by its band and kicked on beats.
-            float k = 38f, damping = 2.6f;
-            _spin[i] += (-k * _angle[i] - damping * _spin[i]) * dt;
-            _spin[i] += ((float)_rng.NextDouble() - 0.5f) * v * v * 60f * dt;
-            if (frame.Beat) _spin[i] += (i % 2 == 0 ? 1 : -1) * frame.BeatStrength * (0.6f + v) * 2.2f;
-            _angle[i] = Math.Clamp(_angle[i] + _spin[i] * dt, -0.6f, 0.6f);
-
-            float hx = _l.HookX[i], hy = _l.MantleBottom - u * 0.004f;
-            bool red = i % 2 == 0;
-            int dir = i < StockingCount / 2 ? -1 : 1; // toes point outward
-            float stretch = 1f + 0.06f * v;
-
-            // Hook and loop
-            _stroke.Shader = null;
-            _stroke.Color = Gold;
-            _stroke.StrokeWidth = MathF.Max(1.2f, u * 0.004f);
-            c.DrawCircle(hx, hy, u * 0.006f, _stroke);
-
-            c.Save();
-            c.Translate(hx, hy);
-            c.RotateRadians(_angle[i]);
-            c.Scale(dir, stretch);
-
-            _fill.Shader = null;
-            _fill.Color = red ? StockingRed : StockingGreen;
-            c.DrawPath(_stockingBody, _fill);
-            // Knit stripes on the green ones
-            if (!red)
-            {
-                c.Save();
-                c.ClipPath(_stockingBody, SKClipOperation.Intersect, true);
-                _fill.Color = Cream.WithAlpha(210);
-                for (int s = 0; s < 4; s++)
-                    c.DrawRect(-u * 0.06f, u * (0.09f + s * 0.035f), u * 0.2f, u * 0.012f, _fill);
-                c.Restore();
-            }
-            // Soft shading down one side
-            using (var shade = Linear(new SKPoint(-u * 0.04f, 0), new SKPoint(u * 0.04f, 0),
-                       [new SKColor(0, 0, 0, 0), new SKColor(0, 0, 0, 70)], null, SKShaderTileMode.Clamp))
-            {
-                _fill.Shader = shade;
-                c.DrawPath(_stockingBody, _fill);
-                _fill.Shader = null;
-            }
-            _fill.Color = red ? Cream : StockingRed;
-            c.DrawPath(_stockingToe, _fill);
-            c.DrawPath(_stockingHeel, _fill);
-            // Fluffy cuff
-            _fill.Color = Cream;
-            c.DrawPath(_stockingCuff, _fill);
-            _fill.Color = new SKColor(0xD8, 0xCE, 0xBC);
-            c.DrawRect(-u * 0.05f, u * 0.06f, u * 0.1f, u * 0.006f, _fill);
-            c.Restore();
+            float v = StockingBand(ctx.Frame.Bands, i);
+            SwingStocking(i, v, ctx.Frame, Math.Min(ctx.Dt, 0.05f));
+            DrawStocking(c, i, v);
         }
         _fill.ColorFilter = null;
+    }
+
+    /// <summary>Each stocking listens to its own quarter of the spectrum (left = bass).</summary>
+    private static float StockingBand(float[] bands, int i)
+    {
+        int n = bands.Length;
+        int lo = (int)(i / (float)StockingCount * n * 0.8f), hi = (int)((i + 1) / (float)StockingCount * n * 0.8f);
+        float v = 0;
+        for (int b = lo; b < hi; b++) v = MathF.Max(v, bands[b]);
+        return v;
+    }
+
+    /// <summary>Damped spring, jostled by its band and kicked on beats.</summary>
+    private void SwingStocking(int i, float v, AudioFrame frame, float dt)
+    {
+        const float k = 38f, damping = 2.6f;
+        _spin[i] += (-k * _angle[i] - damping * _spin[i]) * dt;
+        _spin[i] += ((float)_rng.NextDouble() - 0.5f) * v * v * 60f * dt;
+        if (frame.Beat) _spin[i] += (i % 2 == 0 ? 1 : -1) * frame.BeatStrength * (0.6f + v) * 2.2f;
+        _angle[i] = Math.Clamp(_angle[i] + _spin[i] * dt, -0.6f, 0.6f);
+    }
+
+    private void DrawStocking(SKCanvas c, int i, float v)
+    {
+        float u = _l.U;
+        float hx = _l.HookX[i], hy = _l.MantleBottom - u * 0.004f;
+        bool red = i % 2 == 0;
+        int dir = i < StockingCount / 2 ? -1 : 1; // toes point outward
+        float stretch = 1f + 0.06f * v;
+
+        // Hook and loop
+        _stroke.Shader = null;
+        _stroke.Color = Gold;
+        _stroke.StrokeWidth = MathF.Max(1.2f, u * 0.004f);
+        c.DrawCircle(hx, hy, u * 0.006f, _stroke);
+
+        c.Save();
+        c.Translate(hx, hy);
+        c.RotateRadians(_angle[i]);
+        c.Scale(dir, stretch);
+
+        _fill.Shader = null;
+        _fill.Color = red ? StockingRed : StockingGreen;
+        c.DrawPath(_stockingBody, _fill);
+        // Knit stripes on the green ones
+        if (!red)
+        {
+            c.Save();
+            c.ClipPath(_stockingBody, SKClipOperation.Intersect, true);
+            _fill.Color = Cream.WithAlpha(210);
+            for (int s = 0; s < 4; s++)
+                c.DrawRect(-u * 0.06f, u * (0.09f + s * 0.035f), u * 0.2f, u * 0.012f, _fill);
+            c.Restore();
+        }
+        // Soft shading down one side
+        using (var shade = Linear(new SKPoint(-u * 0.04f, 0), new SKPoint(u * 0.04f, 0),
+                   [new SKColor(0, 0, 0, 0), new SKColor(0, 0, 0, 70)], null, SKShaderTileMode.Clamp))
+        {
+            _fill.Shader = shade;
+            c.DrawPath(_stockingBody, _fill);
+            _fill.Shader = null;
+        }
+        _fill.Color = red ? Cream : StockingRed;
+        c.DrawPath(_stockingToe, _fill);
+        c.DrawPath(_stockingHeel, _fill);
+        // Fluffy cuff
+        _fill.Color = Cream;
+        c.DrawPath(_stockingCuff, _fill);
+        _fill.Color = new SKColor(0xD8, 0xCE, 0xBC);
+        c.DrawRect(-u * 0.05f, u * 0.06f, u * 0.1f, u * 0.006f, _fill);
+        c.Restore();
     }
 
     // ---------------------------------------------------------------- lights
@@ -931,7 +940,7 @@ public sealed class FireplaceVisualizer : IVisualizer
             float h = u * 0.042f * flick * (1f + 0.25f * ctx.Frame.Pulse);
             DrawHalo(ctx.Canvas, p.X, top - h * 0.4f, u * 0.05f, Warm, (byte)(110 + 60 * flick));
             _candleFlames.BeginRow(_firePalette, top, u * 0.05f);
-            _candleFlames.DrawTongue(ctx.Canvas, p.X, top, u * 0.014f, h, MathF.Sin(_time * 3f + i) * u * 0.003f, 0);
+            _candleFlames.DrawTongue(ctx.Canvas, new Tongue(p.X, top, u * 0.014f, h, MathF.Sin(_time * 3f + i) * u * 0.003f, 0));
             _stroke.Color = new SKColor(0x20, 0x14, 0x0A);
             _stroke.StrokeWidth = MathF.Max(1, u * 0.002f);
             ctx.Canvas.DrawLine(p.X, top + u * 0.002f, p.X, top - u * 0.006f, _stroke);
@@ -984,8 +993,6 @@ public sealed class FireplaceVisualizer : IVisualizer
     }
 
     private readonly Dictionary<uint, SKImage> _halos = new();
-
-    private void EnsureHalo() { }
 
     // ---------------------------------------------------------------- overlay: strand of lights
 
