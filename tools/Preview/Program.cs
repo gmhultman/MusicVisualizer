@@ -98,7 +98,7 @@ namespace MusicVisualizer.Preview
         private const float Dt = 1f / 60f;
 
         private readonly SyntheticTrack _track = new();
-        private readonly SKPaint _blur = new() { ImageFilter = SKImageFilter.CreateBlur(10f, 10f) };
+        private readonly GlowLayer _glow = new();
 
         public void Render(IVisualizer vis, int outW, int outH, bool overlay, string file)
         {
@@ -106,8 +106,8 @@ namespace MusicVisualizer.Preview
             var analyzer = new SpectrumAnalyzer();
             _track.Restart();
             using var surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
-            int gw = (w + 3) / 4, gh = (h + 3) / 4;
-            using var glowSurface = SKSurface.Create(new SKImageInfo(gw, gh, SKColorType.Bgra8888, SKAlphaType.Premul));
+            var glowSize = GlowLayer.SizeFor(w, h);
+            using var glowSurface = SKSurface.Create(new SKImageInfo(glowSize.Width, glowSize.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
             int frames = (int)(seconds * 60);
             var sw = new Stopwatch();
             for (int f = 0; f < frames; f++)
@@ -116,17 +116,9 @@ namespace MusicVisualizer.Preview
                 sw.Start();
                 var c = surface.Canvas;
                 c.Clear(SKColors.Transparent);
-                SKCanvas? g = null;
-                if (glowOn)
-                {
-                    g = glowSurface.Canvas;
-                    g.Clear(SKColors.Transparent);
-                    g.Save();
-                    g.Scale(gw / (float)w, gh / (float)h);
-                    g.SaveLayer(_blur);
-                }
+                var g = glowOn ? _glow.Begin(glowSurface, w, h, vis.RenderScale) : null;
                 vis.Render(new RenderContext(c, w, h, vis.RenderScale, frame, palette, Dt, g, overlay));
-                if (g != null) { g.Restore(); g.Restore(); }
+                if (g != null) GlowLayer.End(g);
                 sw.Stop();
             }
 
@@ -145,14 +137,10 @@ namespace MusicVisualizer.Preview
             using var surface = SKSurface.Create(size);
             var c = surface.Canvas;
             c.Clear(overlay ? new SKColor(70, 90, 120) : new SKColor(8, 8, 13));
-            var full = new SKRect(0, 0, size.Width, size.Height);
-            var linear = new SKSamplingOptions(SKFilterMode.Linear);
-            if (glow != null && !glowAbove) c.DrawImage(glow, full, linear, null);
-            c.DrawImage(main, full, linear, null);
-            if (glow != null && glowAbove) c.DrawImage(glow, full, linear, null);
+            GlowLayer.Compose(c, new SKRect(0, 0, size.Width, size.Height), main, glow, glowAbove);
             return surface.Snapshot();
         }
 
-        public void Dispose() => _blur.Dispose();
+        public void Dispose() => _glow.Dispose();
     }
 }

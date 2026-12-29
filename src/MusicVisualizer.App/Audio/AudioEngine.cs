@@ -13,10 +13,7 @@ public sealed class AudioEngine : IDisposable
     }
 
     public AudioFrame Frame => _analyzer.Frame;
-    public int BandCount => _analyzer.BandCount;
     public string Status => _capture.Status;
-    public string DeviceName => _capture.DeviceName;
-    public AudioSource Source => _capture.Source;
 
     public void Start() => _capture.Start();
 

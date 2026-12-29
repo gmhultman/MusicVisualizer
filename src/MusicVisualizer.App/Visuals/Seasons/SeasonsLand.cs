@@ -179,12 +179,6 @@ internal sealed partial class SeasonsLand
 
     // ------------------------------------------------------------------ helpers
 
-    internal static float Smooth(float a, float b, float x)
-    {
-        float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
-        return t * t * (3 - 2 * t);
-    }
-
     private static readonly SKColor[] AutumnStops =
     [
         new(222, 182, 52),  // gold

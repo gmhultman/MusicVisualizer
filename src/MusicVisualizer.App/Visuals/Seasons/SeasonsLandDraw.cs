@@ -151,7 +151,7 @@ internal sealed partial class SeasonsLand
     /// <summary>A leaf clump's own colour: each turns at its own time and to its own hue, and inner ones are darker.</summary>
     private static SKColor ClumpColor(in SeasonsLandLeafCluster cl, SKColor green, float treeHue, in SeasonState s)
     {
-        float turn = Smooth(cl.Turn * 0.8f, cl.Turn * 0.8f + 0.3f, s.LeafAutumn);
+        float turn = FloatUtil.SmoothStep(cl.Turn * 0.8f, cl.Turn * 0.8f + 0.3f, s.LeafAutumn);
         var col = green;
         if (turn > 0)
         {

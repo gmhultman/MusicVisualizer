@@ -51,9 +51,6 @@ internal sealed class RainGlass : IDisposable
     /// <summary>X of the lowest sliding drop, or NaN when none is sliding (the cat's head follows it).</summary>
     public float WatchX { get; private set; } = float.NaN;
 
-    /// <summary>True while a doodle is drawn in the fog.</summary>
-    public bool DoodleActive => _doodle.Active;
-
     /// <summary>Starts a doodle now, whatever the music (for the preview tool).</summary>
     public void StartDoodle(in RainFrame f) { _fogQuiet = 1; _doodle.Start(f); }
 

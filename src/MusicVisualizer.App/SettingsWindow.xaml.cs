@@ -45,13 +45,13 @@ public partial class SettingsWindow : Window
 
         _app.SettingsChanged += OnAppSettingsChanged;
         _app.Notice += OnAppNotice;
-        _app.TvStatusChanged += RefreshTv;
+        _app.Tv.StatusChanged += RefreshTv;
         Activated += (_, _) => Refresh();
         Closed += (_, _) =>
         {
             _app.SettingsChanged -= OnAppSettingsChanged;
             _app.Notice -= OnAppNotice;
-            _app.TvStatusChanged -= RefreshTv;
+            _app.Tv.StatusChanged -= RefreshTv;
         };
     }
 
@@ -623,11 +623,11 @@ public partial class SettingsWindow : Window
         _loading = true;
         try
         {
-            TvBox.IsChecked = _app.TvStreaming;
-            var address = _app.TvStreaming ? _app.Tv?.GetAddresses().FirstOrDefault() : null;
-            TvAddressBox.Text = address ?? (_app.TvStreaming ? "(this PC isn't on a network the TV can reach)" : "Turn on Stream to TV first");
+            TvBox.IsChecked = _app.Tv.IsStreaming;
+            var address = _app.Tv.IsStreaming ? _app.Tv.GetAddresses().FirstOrDefault() : null;
+            TvAddressBox.Text = address ?? (_app.Tv.IsStreaming ? "(this PC isn't on a network the TV can reach)" : "Turn on Stream to TV first");
             TvCopyButton.IsEnabled = address != null;
-            TvStatusText.Text = _app.TvStatusText;
+            TvStatusText.Text = _app.Tv.StatusText;
         }
         finally { _loading = was; }
     }
@@ -635,7 +635,7 @@ public partial class SettingsWindow : Window
     private void OnTvClick(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        _ = _app.SetTvStreamingAsync(TvBox.IsChecked == true);
+        _ = _app.Tv.SetStreamingAsync(TvBox.IsChecked == true);
         RefreshTv(); // shows the real state until streaming has started (or the download was declined)
     }
 
@@ -651,6 +651,6 @@ public partial class SettingsWindow : Window
         if (quality == S.Tv.Quality) return;
         S.Tv.Quality = quality;
         Apply();
-        _ = _app.RestartTvStreamAsync(); // the new quality applies from the next start
+        _ = _app.Tv.RestartAsync(); // the new quality applies from the next start
     }
 }

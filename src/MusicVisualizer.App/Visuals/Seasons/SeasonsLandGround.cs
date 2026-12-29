@@ -256,7 +256,7 @@ internal sealed partial class SeasonsLand
             float d = SR();
             float y = edge + (L.H - edge) * d;
             float th = SR();
-            float grow = Smooth(th * 0.75f - 0.08f, th * 0.75f + 0.25f, snow);
+            float grow = FloatUtil.SmoothStep(th * 0.75f - 0.08f, th * 0.75f + 0.25f, snow);
             float rw = L.W * (0.035f + 0.08f * SR()) * (0.5f + d) * grow;
             float rh = MathF.Max(_meadowH * 0.03f, rw * 0.24f) * grow;
             if (rw <= 1) continue;
@@ -276,7 +276,7 @@ internal sealed partial class SeasonsLand
     /// <summary>The shaded bank along the top edge, which keeps its snow longest.</summary>
     private void AddSnowBank(SKPath snowPath, in SeasonLayout L, float snow)
     {
-        float band = _meadowH * 0.12f * Smooth(0.05f, 0.5f, snow);
+        float band = _meadowH * 0.12f * FloatUtil.SmoothStep(0.05f, 0.5f, snow);
         snowPath.MoveTo(0, EdgeY(L, 0) - 1);
         for (float x = 0; x <= L.W + 8; x += 8) snowPath.LineTo(x, EdgeY(L, x) - 1);
         for (float x = L.W + 8; x >= 0; x -= 8)

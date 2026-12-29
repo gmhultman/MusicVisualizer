@@ -68,7 +68,7 @@ internal sealed partial class SeasonsLand
     /// <summary>How open flower <paramref name="i"/> is, its stem length and its sway. False while it hasn't come up.</summary>
     private bool Pose(int i, in FlowerMotion m, out float open, out float stem, out float sway)
     {
-        open = Smooth(_fTh[i], _fTh[i] + 0.15f, m.Bloom);
+        open = FloatUtil.SmoothStep(_fTh[i], _fTh[i] + 0.15f, m.Bloom);
         stem = sway = 0;
         if (open <= 0) return false;
         stem = _fStem[i] * (0.4f + 0.6f * open);

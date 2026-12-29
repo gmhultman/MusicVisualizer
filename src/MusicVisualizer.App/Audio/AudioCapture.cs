@@ -51,10 +51,6 @@ public sealed class AudioCapture : IDisposable, IMMNotificationClient
     /// <summary>Empty while capturing normally; otherwise a short user-facing problem description.</summary>
     public string Status { get; private set; } = "Starting audio capture…";
 
-    public string DeviceName { get; private set; } = "";
-
-    public AudioSource Source => _source;
-
     public void Start()
     {
         try { _enumerator.RegisterEndpointNotificationCallback(this); }
@@ -129,7 +125,6 @@ public sealed class AudioCapture : IDisposable, IMMNotificationClient
                 _capture = mic ? new WasapiCapture(_device) : new WasapiLoopbackCapture(_device);
                 _format = _capture.WaveFormat;
                 SampleRate = _format.SampleRate;
-                DeviceName = _device.FriendlyName;
                 _capture.DataAvailable += OnDataAvailable;
                 _capture.RecordingStopped += OnRecordingStopped;
                 _capture.StartRecording();

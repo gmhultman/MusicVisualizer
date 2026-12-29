@@ -213,7 +213,7 @@ public sealed class SpaceVisualizer : IVisualizer
         //    Level 0.15-0.4; quiet passages below ~0.12);
         //  - beats: a steady beat. (Bass is auto-gained, so it reads high even in quiet songs; it is left out.)
         float rise = Math.Clamp((_levelMed / MathF.Max(_levelLong, 0.06f) - 1.05f) / 0.35f, 0f, 1f);
-        float level = Smooth((_levelMed - 0.1f) / 0.22f);
+        float level = FloatUtil.SmoothStep(0f, 1f, (_levelMed - 0.1f) / 0.22f);
         float raw = 0.3f * rise + 0.45f * level + 0.25f * Math.Clamp(_beatRate / 2f, 0f, 1f);
         _energy += (raw - _energy) * (1f - MathF.Exp(-dt / 1.4f));
 
@@ -241,13 +241,12 @@ public sealed class SpaceVisualizer : IVisualizer
     private float WarpEnvelope()
     {
         float t = _warpT;
-        if (t < 0.18f) return Smooth(t / 0.18f);
+        if (t < 0.18f) return FloatUtil.SmoothStep(0f, 1f, t / 0.18f);
         if (t < 0.85f) return 1f;
-        if (t < 1.7f) return 1f - Smooth((t - 0.85f) / 0.85f);
+        if (t < 1.7f) return 1f - FloatUtil.SmoothStep(0f, 1f, (t - 0.85f) / 0.85f);
         return 0f;
     }
 
-    private static float Smooth(float x) { x = Math.Clamp(x, 0f, 1f); return x * x * (3 - 2 * x); }
 
     private void Direct(float dt)
     {
@@ -362,7 +361,7 @@ public sealed class SpaceVisualizer : IVisualizer
         float bank = Math.Clamp(_heroVy / (v.H * 0.45f), -1f, 1f);
         _heroAngle = bank * 0.2f;
         const float RollTime = 0.7f;
-        _heroScaleY = _rollT < RollTime ? MathF.Cos(MathF.Tau * Smooth(_rollT / RollTime)) : 1f - 0.32f * MathF.Abs(bank);
+        _heroScaleY = _rollT < RollTime ? MathF.Cos(MathF.Tau * FloatUtil.SmoothStep(0f, 1f, _rollT / RollTime)) : 1f - 0.32f * MathF.Abs(bank);
         _heroRecoil *= MathF.Exp(-dt / 0.08f);
     }
 

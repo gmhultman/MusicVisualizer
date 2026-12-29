@@ -164,12 +164,12 @@ internal sealed partial class SeasonsSkyAurora
             // Fine vertical rays drifting along the curtain; brighter rays reach higher.
             float ray = 0.5f + 0.5f * (0.4f * MathF.Sin(xu * 29f + t * 0.35f + p) + 0.3f * MathF.Sin(xu * 71f - t * 0.55f + p * 3f)
                                      + 0.2f * MathF.Sin(xu * 163f + t * 0.9f + p) + 0.1f * MathF.Sin(xu * 337f - t * 1.4f));
-            ray = Smooth(0.3f, 0.85f, ray); // dark gaps between distinct rays
+            ray = FloatUtil.SmoothStep(0.3f, 0.85f, ray); // dark gaps between distinct rays
             _height[o + j] = H * d.Height * (0.7f + 0.3f * MathF.Sin(ph * 1.7f + t * 0.1f + p)) * (0.85f + 0.4f * e) * (0.75f + 0.4f * ray);
 
             // Patches along the ribbon that brighten and fade, with gaps between them.
             float env = 0.25f + 0.7f * MathF.Sin(ph * 1.15f + t * 0.05f + p) + 0.35f * MathF.Sin(ph * 2.9f - t * 0.09f + p * 2f) + (rb == 0 ? 0.15f : 0f);
-            env = Smooth(0.1f, 0.9f, env);
+            env = FloatUtil.SmoothStep(0.1f, 0.9f, env);
             _int[o + j] = _glob * d.Bright * env * (0.05f + 0.95f * ray) * (0.3f + 0.95f * e);
         }
     }
@@ -307,18 +307,12 @@ internal sealed partial class SeasonsSkyAurora
                 float v = s < 0
                     ? MathF.Exp(-MathF.Pow(s / 0.035f, 2))
                     : 0.45f * MathF.Exp(-s / 0.04f) + 0.52f * MathF.Pow(1 - s, 1.1f) * (0.55f + 0.45f * MathF.Exp(-s * 2.5f));
-                var col = ColorUtil.Mix(lower, upper, Smooth(0.15f, 0.8f, s));
+                var col = ColorUtil.Mix(lower, upper, FloatUtil.SmoothStep(0.15f, 0.8f, s));
                 col = ColorUtil.Mix(col, SKColors.White, 0.3f * MathF.Exp(-MathF.Abs(s) / 0.05f));
                 lr[k] = col.Red / 255f * v;
                 lg[k] = col.Green / 255f * v;
                 lb[k] = col.Blue / 255f * v;
             }
         }
-    }
-
-    private static float Smooth(float a, float b, float x)
-    {
-        float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
-        return t * t * (3 - 2 * t);
     }
 }

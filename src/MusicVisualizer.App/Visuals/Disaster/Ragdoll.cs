@@ -112,9 +112,6 @@ internal sealed class Ragdoll
     /// <summary>Which way the figure faces (+1 right, -1 left).</summary>
     public float Facing => _facing;
 
-    /// <summary>Pelvis position (roughly the figure's centre).</summary>
-    public Vector2 Position => _p[JPelvis].Pos;
-
     // ------------------------------------------------------------------ public actions
 
     public void Knock(Vector2 impulse, float seconds = 2.5f)

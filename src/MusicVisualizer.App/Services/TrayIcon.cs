@@ -108,8 +108,9 @@ public sealed class TrayIcon : IDisposable
     /// <summary>Stream to TV, and while it's on, the address to open on the TV.</summary>
     private void AddTvItems(ContextMenuStrip menu)
     {
-        menu.Items.Add(new ToolStripMenuItem("Stream to TV", null, (_, _) => _app.ToggleTvStream()) { Checked = _app.TvStreaming });
-        if (!_app.TvStreaming || _app.Tv is not { } tv) return;
+        var tv = _app.Tv;
+        menu.Items.Add(new ToolStripMenuItem("Stream to TV", null, (_, _) => tv.Toggle()) { Checked = tv.IsStreaming });
+        if (!tv.IsStreaming) return;
         foreach (var address in tv.GetAddresses().Take(2))
             menu.Items.Add(new ToolStripMenuItem($"    {address}") { Enabled = false });
         if (tv.Viewers > 0)

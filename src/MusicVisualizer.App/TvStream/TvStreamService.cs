@@ -72,6 +72,9 @@ public sealed class TvStreamService : IAsyncDisposable
     /// <summary>Viewers came or went, or something went wrong. Raised on any thread.</summary>
     public event Action? StatusChanged;
 
+    /// <summary>Streaming turned itself off because a scene couldn't be drawn (see <see cref="LastError"/>). Raised on any thread.</summary>
+    public event Action? Failed;
+
     // ---------------------------------------------------------------- on / off
 
     /// <summary>
@@ -273,10 +276,20 @@ public sealed class TvStreamService : IAsyncDisposable
         lock (_videoLock)
         {
             if (!ReferenceEquals(video, _video)) return;
-            LastError = $"The video stopped ({video.LastError ?? "FFmpeg exited"}); TVs reconnect by themselves.";
+            LastError = video.DrawingError is { } error
+                ? $"Streaming stopped: {error}"
+                : $"The video stopped ({video.LastError ?? "FFmpeg exited"}); TVs reconnect by themselves.";
             StopVideo(video);
         }
         StatusChanged?.Invoke();
+        if (video.DrawingError != null) _ = StopAfterFailureAsync();
+    }
+
+    /// <summary>Turns streaming off: TVs reconnecting would only hit the same drawing error over and over.</summary>
+    private async Task StopAfterFailureAsync()
+    {
+        await StopAsync();
+        Failed?.Invoke();
     }
 
     /// <summary>Stops <paramref name="video"/> if it's still the current one, and disconnects its viewers.</summary>

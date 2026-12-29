@@ -15,7 +15,6 @@ namespace MusicVisualizer;
 
 public partial class MainWindow : Window
 {
-    private const int GlowDownscale = 4;
     private const float FadeSeconds = 0.25f; // each way: out, then in
 
     private readonly App _app;
@@ -29,8 +28,7 @@ public partial class MainWindow : Window
     private SKSurface? _surface;
     private WriteableBitmap? _glowBitmap;
     private SKSurface? _glowSurface;
-    private SKPaint? _glowBlurPaint;
-    private float _glowBlurScale;
+    private readonly GlowLayer _glow = new();
     private TimeSpan _lastRenderTime;
     private double _lastTick;
     private bool _switching;
@@ -350,18 +348,7 @@ public partial class MainWindow : Window
             var canvas = _surface!.Canvas;
             canvas.Clear(SKColors.Transparent);
 
-            SKCanvas? glowCanvas = null;
-            if (glow)
-            {
-                glowCanvas = _glowSurface!.Canvas;
-                glowCanvas.Clear(SKColors.Transparent);
-                glowCanvas.Save();
-                glowCanvas.Scale(glowBitmap.PixelWidth / (float)pw, glowBitmap.PixelHeight / (float)ph);
-                // Everything drawn on the glow layer is blurred once, as a whole, when the layer is restored.
-                EnsureGlowBlur((float)scale);
-                glowCanvas.SaveLayer(_glowBlurPaint);
-            }
-
+            var glowCanvas = glow ? _glow.Begin(_glowSurface!, pw, ph, (float)scale) : null;
             var ctx = new RenderContext(canvas, pw, ph, (float)scale, frame, _app.CurrentPalette, dt, glowCanvas, _mode == DisplayMode.Overlay);
             visualizer.Render(ctx);
             canvas.Flush();
@@ -369,9 +356,7 @@ public partial class MainWindow : Window
 
             if (glowCanvas != null)
             {
-                glowCanvas.Restore(); // the blur layer
-                glowCanvas.Restore(); // the scale
-                glowCanvas.Flush();
+                GlowLayer.End(glowCanvas);
                 glowBitmap.AddDirtyRect(new Int32Rect(0, 0, glowBitmap.PixelWidth, glowBitmap.PixelHeight));
             }
         }
@@ -411,15 +396,6 @@ public partial class MainWindow : Window
         return _shown;
     }
 
-    private void EnsureGlowBlur(float scale)
-    {
-        if (_glowBlurPaint != null && FloatUtil.Same(_glowBlurScale, scale)) return;
-        _glowBlurPaint?.Dispose();
-        float sigma = 10f * scale; // in full-res pixels; the canvas scale maps it to the low-res layer
-        _glowBlurPaint = new SKPaint { ImageFilter = SKImageFilter.CreateBlur(sigma, sigma) };
-        _glowBlurScale = scale;
-    }
-
     private void EnsureSurface(int pw, int ph)
     {
         if (_bitmap != null && _bitmap.PixelWidth == pw && _bitmap.PixelHeight == ph) return;
@@ -429,11 +405,10 @@ public partial class MainWindow : Window
         _surface = SKSurface.Create(new SKImageInfo(pw, ph, SKColorType.Bgra8888, SKAlphaType.Premul), _bitmap.BackBuffer, _bitmap.BackBufferStride);
         Surface.Source = _bitmap;
 
-        int gw = Math.Max(1, (pw + GlowDownscale - 1) / GlowDownscale);
-        int gh = Math.Max(1, (ph + GlowDownscale - 1) / GlowDownscale);
+        var glowSize = GlowLayer.SizeFor(pw, ph);
         _glowSurface?.Dispose();
-        _glowBitmap = new WriteableBitmap(gw, gh, 96, 96, PixelFormats.Pbgra32, null);
-        _glowSurface = SKSurface.Create(new SKImageInfo(gw, gh, SKColorType.Bgra8888, SKAlphaType.Premul), _glowBitmap.BackBuffer, _glowBitmap.BackBufferStride);
+        _glowBitmap = new WriteableBitmap(glowSize.Width, glowSize.Height, 96, 96, PixelFormats.Pbgra32, null);
+        _glowSurface = SKSurface.Create(new SKImageInfo(glowSize.Width, glowSize.Height, SKColorType.Bgra8888, SKAlphaType.Premul), _glowBitmap.BackBuffer, _glowBitmap.BackBufferStride);
         GlowSurface.Source = _glowBitmap;
     }
 
@@ -555,6 +530,7 @@ public partial class MainWindow : Window
         _surface = null;
         _glowSurface?.Dispose();
         _glowSurface = null;
+        _glow.Dispose();
         if (!_switching) _app.OnWindowClosedByUser(this);
     }
 }

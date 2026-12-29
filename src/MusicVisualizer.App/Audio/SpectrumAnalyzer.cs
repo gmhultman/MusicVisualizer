@@ -84,8 +84,6 @@ public sealed class SpectrumAnalyzer
 
     public AudioFrame Frame { get; }
 
-    public float BandCenterHz(int band) => _bandCenterHz[band];
-
     public int BandIndexForFrequency(float hz)
     {
         for (int b = 0; b < BandCount; b++)

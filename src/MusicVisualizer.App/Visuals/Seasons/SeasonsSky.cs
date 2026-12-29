@@ -91,7 +91,7 @@ internal sealed class SeasonsSky
         var S = f.S;
         x = 0; alpha = 0;
         if (S.SunElevation >= 0 || _moonImg == null) return;
-        alpha = Smooth(0.35f, 0.9f, 1f - S.Daylight) * Smooth(0f, 0.08f, -S.SunElevation);
+        alpha = FloatUtil.SmoothStep(0.35f, 0.9f, 1f - S.Daylight) * FloatUtil.SmoothStep(0f, 0.08f, -S.SunElevation);
         if (alpha < 0.01f) return;
         var L = f.L;
         float elev = -S.SunElevation;
@@ -119,11 +119,11 @@ internal sealed class SeasonsSky
         x = 0; r = 0; col = default; alpha = 0;
         if (S.SunElevation < -0.12f || _discA8 == null) return;
         float e = S.SunElevation;
-        alpha = Smooth(-0.12f, -0.02f, e);
+        alpha = FloatUtil.SmoothStep(-0.12f, -0.02f, e);
         float season = SeasonSun(S.Day);
         float maxH = L.Horizon * (0.42f + 0.28f * season);
         float bass = f.Ctx.Frame.Bass;
-        r = L.Unit * 0.03f * (1f + 0.2f * (1 - Smooth(0f, 0.3f, e))); // looks bigger near the horizon
+        r = L.Unit * 0.03f * (1f + 0.2f * (1 - FloatUtil.SmoothStep(0f, 0.3f, e))); // looks bigger near the horizon
         // Below the horizon SunProgress is the night's progress, so pin the sun to where it set or will rise.
         float nightProgress = S.Evening ? 1f : 0f;
         float progress = e >= 0 ? S.SunProgress : nightProgress;
@@ -133,7 +133,7 @@ internal sealed class SeasonsSky
         float vis = alpha * AboveRidge(x, y, r);
 
         // White-yellow high up, deep orange as it sets.
-        float low = 1 - Smooth(0.02f, 0.4f, e);
+        float low = 1 - FloatUtil.SmoothStep(0.02f, 0.4f, e);
         col = ColorUtil.Mix(new SKColor(255, 248, 225), new SKColor(255, 140, 60), low);
 
         var c = f.Ctx.Canvas;
@@ -172,7 +172,7 @@ internal sealed class SeasonsSky
     {
         if (_ridge.Length == 0) return 1f;
         int i = Math.Clamp((int)(x / _ridgeStep), 0, _ridge.Length - 1);
-        return Smooth(_ridge[i] + r * 0.8f, _ridge[i] - r * 0.6f, y);
+        return FloatUtil.SmoothStep(_ridge[i] + r * 0.8f, _ridge[i] - r * 0.6f, y);
     }
 
     // ---------------------------------------------------------------- water
@@ -209,7 +209,7 @@ internal sealed class SeasonsSky
         }
 
         // The sun's or moon's glitter path on open water; a dull glare on ice.
-        if (sunA > 0.01f) Glitter(f, sunX, sunR, sunCol, sunA * (0.4f + 0.6f * (1 - Smooth(0.1f, 0.8f, S.SunElevation))), open, s);
+        if (sunA > 0.01f) Glitter(f, sunX, sunR, sunCol, sunA * (0.4f + 0.6f * (1 - FloatUtil.SmoothStep(0.1f, 0.8f, S.SunElevation))), open, s);
         if (moonA > 0.01f) Glitter(f, moonX, L.Unit * 0.02f, new SKColor(205, 216, 245), moonA * 0.6f, open, s);
 
         c.Restore();
@@ -993,11 +993,5 @@ internal sealed class SeasonsSky
         var leaf = Mix3(summer, FallColors[(int)(t.R * 997) % FallColors.Length], S.LeafAutumn * (0.7f + 0.3f * t.R));
         leaf = Mix3(leaf, new SKColor(118, 88, 58), S.LeafBrown);
         return t.R < 0.18f ? Mix3(leaf, new SKColor(242, 222, 230), S.Bloom * S.LeafFresh * 0.9f) : leaf;
-    }
-
-    private static float Smooth(float a, float b, float x)
-    {
-        float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
-        return t * t * (3 - 2 * t);
     }
 }

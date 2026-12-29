@@ -182,12 +182,17 @@ public sealed class AppSettings
         return result;
     }
 
-    public void Save()
+    public void Save() => Save(FilePath);
+
+    /// <summary>Writes a new file and then swaps it in, so stopping halfway can't damage the saved settings.</summary>
+    internal void Save(string path)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, ToJson());
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            string unfinished = path + ".tmp";
+            File.WriteAllText(unfinished, ToJson());
+            File.Move(unfinished, path, overwrite: true);
         }
         catch { /* settings are a convenience; never crash over them */ }
     }

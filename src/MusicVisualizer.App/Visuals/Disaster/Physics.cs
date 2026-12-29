@@ -48,13 +48,6 @@ internal sealed class Particle
         if (!Pinned) Prev -= dv * dt;
     }
 
-    /// <summary>Moves the particle without giving it velocity.</summary>
-    public void Teleport(Vector2 pos)
-    {
-        Prev += pos - Pos;
-        Pos = pos;
-    }
-
     /// <summary>Moves the particle and stops it.</summary>
     public void Place(Vector2 pos) => Pos = Prev = pos;
 }
