@@ -1,9 +1,12 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Navigation;
 using MusicVisualizer.Audio;
 using MusicVisualizer.Settings;
 using MusicVisualizer.Visuals;
@@ -35,6 +38,7 @@ public partial class SettingsWindow : Window
 
         BuildVisualizerList();
         BuildMicList();
+        ShowAbout();
         Refresh();
         ShowPage(_lastPage);
 
@@ -92,6 +96,28 @@ public partial class SettingsWindow : Window
     {
         if (_loading) return;
         _app.ApplySettings();
+    }
+
+    // ---------------------------------------------------------------- about
+
+    private void ShowAbout()
+    {
+        AboutVersionText.Text = $"Music Visualizer {_app.Updater.VersionText}";
+        AboutCopyrightText.Text = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright;
+    }
+
+    /// <summary>Opens a link in the default browser.</summary>
+    private void OnLinkClick(object sender, RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            MessageBox.Show(this, $"Couldn't open the browser. The address is:\n{e.Uri.AbsoluteUri}", Title);
+        }
     }
 
     // ---------------------------------------------------------------- populate

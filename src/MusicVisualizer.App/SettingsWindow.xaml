@@ -37,6 +37,7 @@
                 <ListBoxItem Content="Colors" Tag="ColorsPage" />
                 <ListBoxItem Content="Display" Tag="DisplayPage" />
                 <ListBoxItem Content="TV" Tag="TvPage" />
+                <ListBoxItem Content="About" Tag="AboutPage" />
             </ListBox>
         </Border>
 
@@ -258,6 +259,30 @@
 
                     <TextBlock Style="{StaticResource Caption}" Margin="0,14,0,0"
                                Text="If the TV can't connect: the PC and the TV need to be on the same network (not, say, a mesh router's separate network), and your firewall or security software needs to let Music Visualizer accept connections." />
+                </StackPanel>
+
+                <!-- About: credit, version and licenses -->
+                <StackPanel x:Name="AboutPage" Visibility="Collapsed">
+                    <TextBlock Text="About" Style="{StaticResource PageTitle}" />
+                    <TextBlock x:Name="AboutVersionText" FontWeight="SemiBold" />
+                    <TextBlock Margin="0,4,0,0" Text="Created by Geoff Hultman" />
+                    <TextBlock x:Name="AboutCopyrightText" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                    <TextBlock Margin="0,14,0,0">
+                        <Hyperlink Foreground="{StaticResource Dlg.Accent}" RequestNavigate="OnLinkClick"
+                                   NavigateUri="https://github.com/gmhultman/MusicVisualizer">Source code on GitHub</Hyperlink>
+                    </TextBlock>
+
+                    <TextBlock Text="LICENSES" Style="{StaticResource SubHeader}" />
+                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                               Text="Free and open source under the MIT License. Built with NAudio, SkiaSharp, Velopack and .NET." />
+                    <TextBlock Margin="0,8,0,0">
+                        <Hyperlink Foreground="{StaticResource Dlg.Accent}" RequestNavigate="OnLinkClick"
+                                   NavigateUri="https://github.com/gmhultman/MusicVisualizer/blob/main/LICENSE">License</Hyperlink>
+                    </TextBlock>
+                    <TextBlock Margin="0,6,0,0">
+                        <Hyperlink Foreground="{StaticResource Dlg.Accent}" RequestNavigate="OnLinkClick"
+                                   NavigateUri="https://github.com/gmhultman/MusicVisualizer/blob/main/THIRD-PARTY-NOTICES.txt">Third-party notices</Hyperlink>
+                    </TextBlock>
                 </StackPanel>
             </Grid>
         </ScrollViewer>

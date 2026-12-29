@@ -11,6 +11,10 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyTitle>Music Visualizer</AssemblyTitle>
+    <!-- Shown in the .exe's Properties > Details, and on the About page in Settings. -->
+    <Product>Music Visualizer</Product>
+    <Authors>Geoff Hultman</Authors>
+    <Copyright>Copyright (c) 2026 Geoff Hultman</Copyright>
     <RootNamespace>MusicVisualizer</RootNamespace>
     <!-- Embedded in the .exe: used by Explorer and pinned taskbar shortcuts. -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
@@ -29,7 +33,7 @@
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="SkiaSharp" Version="3.119.1" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.1" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.1" GeneratePathProperty="true" />
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
@@ -48,5 +52,23 @@
   <ItemGroup>
     <InternalsVisibleTo Include="MusicVisualizer.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- License files shipped next to the exe. A new package needs an entry in THIRD-PARTY-NOTICES.txt. -->
+    <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(PkgSkiaSharp_NativeAssets_Win32)\THIRD-PARTY-NOTICES.txt" Link="licenses\SkiaSharp-native-notices.txt"
+          CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <!-- Self-contained builds include the .NET runtime, so ship its licenses too, from the exact version bundled. -->
+  <Target Name="AddRuntimeLicenses" BeforeTargets="ComputeResolvedFilesToPublishList" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <_RuntimeLicense Include="%(ResolvedRuntimePack.PackageDirectory)\LICENSE*;%(ResolvedRuntimePack.PackageDirectory)\THIRD-PARTY-NOTICES*"
+                       Pack="%(ResolvedRuntimePack.FrameworkName)" />
+      <ResolvedFileToPublish Include="@(_RuntimeLicense)" RelativePath="licenses\%(_RuntimeLicense.Pack)-%(_RuntimeLicense.Filename).txt"
+                             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
 
 </Project>
