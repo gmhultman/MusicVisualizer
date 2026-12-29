@@ -224,7 +224,20 @@ tests/MusicVisualizer.Tests/   xUnit tests
 tools/Preview/                 renders visualizers offscreen to PNGs (used for the README screenshots)
 .github/workflows/release.yml  builds and publishes a release when a version tag is pushed
 release.ps1                    tags and publishes a new version
+THIRD-PARTY-NOTICES.txt        licenses of the libraries the app uses (shipped with it, along with LICENSE)
 publish.ps1                    local build and install script (no auto-update)
 ```
 
 Built with WPF on .NET 8, [NAudio](https://github.com/naudio/NAudio) for audio capture, and [SkiaSharp](https://github.com/mono/SkiaSharp) for rendering.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+Created by [Geoff Hultman](https://github.com/gmhultman). Copyright (c) 2026 Geoff Hultman.
+
+Released under the [MIT License](LICENSE): you're free to use, change and share this code, including commercially, as long as you keep the copyright notice and license text with it. If you build something from it, a link back to [this repo](https://github.com/gmhultman/MusicVisualizer) is appreciated.
+
+The libraries it uses have their own licenses, listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

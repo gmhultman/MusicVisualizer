@@ -21,6 +21,7 @@ $project = Join-Path $PSScriptRoot 'src\MusicVisualizer.App\MusicVisualizer.App.
 $staging = Join-Path $PSScriptRoot 'artifacts\publish'
 $exeName = 'MusicVisualizer.exe'
 $target = Join-Path $Destination $exeName
+$licenseFiles = 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'licenses' | ForEach-Object { Join-Path $staging $_ }
 
 # 1. Build into a local staging folder (no admin needed).
 Write-Host 'Building release...'
@@ -58,10 +59,12 @@ try {
             Start-Sleep -Milliseconds 500
         }
     }
+    Copy-Item $licenseFiles $Destination -Recurse -Force
 }
 catch [System.UnauthorizedAccessException] {
     Write-Host 'Destination needs admin rights - approve the UAC prompt...'
-    $cmd = "New-Item -ItemType Directory -Force -Path '$Destination' | Out-Null; Copy-Item '$built' '$target' -Force"
+    $cmd = "New-Item -ItemType Directory -Force -Path '$Destination' | Out-Null; Copy-Item '$built' '$target' -Force; " +
+        "Copy-Item '$($licenseFiles -join "','")' '$Destination' -Recurse -Force"
     $shell = (Get-Process -Id $PID).Path
     $p = Start-Process $shell -Verb RunAs -Wait -PassThru -WindowStyle Hidden `
         -ArgumentList '-NoProfile', '-Command', $cmd
