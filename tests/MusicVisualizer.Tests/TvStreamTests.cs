@@ -196,9 +196,9 @@ public class TvStreamTests
         byte[]? init = null;
         var fragments = new List<byte[]>();
         Fmp4Splitter.Split(stream, i => init = i, fragments.Add);
-        Assert.Equal([.. ftyp, .. moov], init);
+        Assert.Equal((byte[])[.. ftyp, .. moov], init);
         Assert.Equal(2, fragments.Count);
-        Assert.Equal([.. moof, .. mdat], fragments[0]);
+        Assert.Equal((byte[])[.. moof, .. mdat], fragments[0]);
     }
 
     [Fact]
